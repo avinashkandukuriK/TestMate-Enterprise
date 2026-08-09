@@ -16,9 +16,16 @@ import {
   TerminalSquare,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import {
+  browserProjects,
+  buildRunnerCommand,
+  environments,
+  type BrowserProject,
+  type StagedExecution,
+  type TestEnvironment,
+} from "@/lib/execution-contract";
 
-const projects = ["chromium", "firefox", "webkit", "mobile-chrome"];
-const environments = ["qa", "uat", "stage", "prod"];
+const projects = browserProjects.filter((item) => item !== "all");
 
 const navigation = [
   { label: "Dashboard", active: true },
@@ -131,20 +138,34 @@ const failureCategories = [
 
 export default function Home() {
   const [executionId, setExecutionId] = useState("portal-local-001");
-  const [environment, setEnvironment] = useState("qa");
+  const [environment, setEnvironment] = useState<TestEnvironment>("qa");
   const [grep, setGrep] = useState("@reference");
-  const [project, setProject] = useState("chromium");
+  const [project, setProject] = useState<BrowserProject>("chromium");
   const [workers, setWorkers] = useState(2);
   const [headless, setHeadless] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [isStaging, setIsStaging] = useState(false);
+  const [stagedExecution, setStagedExecution] = useState<StagedExecution | null>(null);
   const [requestStatus, setRequestStatus] = useState(
     "Ready to stage a runner request."
   );
 
+  const executionRequest = useMemo(
+    () => ({
+      executionId,
+      environment,
+      project,
+      grep,
+      workers,
+      headless,
+    }),
+    [environment, executionId, grep, headless, project, workers]
+  );
+
   const runnerCommand = useMemo(() => {
-    const projectArg = project === "all" ? "" : ` --project=${project}`;
-    return `node ../playwright-enterprise/runner/run-tests.cjs --portal --execution-id=${executionId} --env=${environment} --grep=${grep}${projectArg} --workers=${workers} --headless=${headless}`;
-  }, [environment, executionId, grep, headless, project, workers]);
+    const command = stagedExecution?.runner.command ?? buildRunnerCommand(executionRequest).command;
+    return command.replace("node runner/", "node ../playwright-enterprise/runner/");
+  }, [executionRequest, stagedExecution]);
 
   async function copyCommand() {
     try {
@@ -160,12 +181,35 @@ export default function Home() {
     window.setTimeout(() => setCopied(false), 1600);
   }
 
-  function stageExecution() {
-    setRequestStatus(
-      `Execution ${executionId} staged for ${environment} with ${
-        project === "all" ? "all projects" : project
-      }.`
-    );
+  async function stageExecution() {
+    setIsStaging(true);
+    setRequestStatus("Sending execution request to portal API.");
+
+    try {
+      const response = await fetch("/api/executions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(executionRequest),
+      });
+      const payload = await response.json();
+
+      if (!response.ok) {
+        throw new Error(payload.error ?? "Unable to stage execution request");
+      }
+
+      setStagedExecution(payload);
+      setRequestStatus(
+        `Execution ${payload.executionId} staged by API for ${payload.request.environment} with ${
+          payload.request.project === "all" ? "all projects" : payload.request.project
+        }.`
+      );
+    } catch (error) {
+      setRequestStatus(error instanceof Error ? error.message : "Unable to stage execution request.");
+    } finally {
+      setIsStaging(false);
+    }
   }
 
   return (
@@ -229,7 +273,7 @@ export default function Home() {
                   <FieldLabel>Environment</FieldLabel>
                   <select
                     value={environment}
-                    onChange={(event) => setEnvironment(event.target.value)}
+                    onChange={(event) => setEnvironment(event.target.value as TestEnvironment)}
                     className="mt-1 h-10 w-full rounded-md border border-[#cbd2dd] bg-white px-3 text-sm outline-none ring-[#2f6f73]/20 transition focus:border-[#2f6f73] focus:ring-4"
                   >
                     {environments.map((item) => (
@@ -242,7 +286,7 @@ export default function Home() {
                   <FieldLabel>Browser Project</FieldLabel>
                   <select
                     value={project}
-                    onChange={(event) => setProject(event.target.value)}
+                    onChange={(event) => setProject(event.target.value as BrowserProject)}
                     className="mt-1 h-10 w-full rounded-md border border-[#cbd2dd] bg-white px-3 text-sm outline-none ring-[#2f6f73]/20 transition focus:border-[#2f6f73] focus:ring-4"
                   >
                     <option value="all">all</option>
@@ -289,7 +333,7 @@ export default function Home() {
                 className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[#2f6f73] px-4 text-sm font-semibold text-white transition hover:bg-[#285f63]"
               >
                 <Play size={16} aria-hidden="true" />
-                Stage Execution Request
+                {isStaging ? "Staging Request" : "Stage Execution Request"}
               </button>
 
               <div className="rounded-md border border-[#d9dee7] bg-[#f8fafc] px-3 py-2 text-sm text-[#3b4656]">
