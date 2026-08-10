@@ -1,8 +1,16 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f5f7fa;
+  --foreground: #172033;
+  --surface: #f5f7fa;
+  --surface-strong: #edf2f7;
+  --ink: #172033;
+  --muted: #627086;
+  --line: #d8dee8;
+  --line-soft: #e7ebf1;
+  --navy: #13213b;
+  --teal: #2f7477;
 }
 
 @theme inline {
@@ -12,15 +20,24 @@
   --font-mono: "Geist Mono", "Geist Mono Fallback", ui-monospace, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--background);
 }
 
 body {
+  margin: 0;
   background: var(--background);
   color: var(--foreground);
   font-family: "Geist", "Geist Fallback", ui-sans-serif, system-ui, sans-serif;
+}
+
+button,
+a,
+input,
+select {
+  letter-spacing: 0;
 }
