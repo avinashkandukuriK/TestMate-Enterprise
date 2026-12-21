@@ -48,7 +48,7 @@ export function buildRunnerCommand(request: ExecutionRequest): StagedExecution["
   }
 
   return {
-    command: `node ${args.join(" ")}`,
+    command: `node ${args.map(quoteArgument).join(" ")}`,
     args,
     env: {
       PORTAL_MODE: "true",
@@ -68,4 +68,97 @@ export function getArtifactContract(): StagedExecution["artifacts"] {
     htmlReport: "artifacts/playwright-report",
     testResults: "artifacts/test-results",
   };
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseString(value: unknown, field: string): string {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(`${field} is required`);
+  }
+
+  return value.trim();
+}
+
+function parseEnvironment(value: unknown): TestEnvironment {
+  const environment = parseString(value, "environment");
+
+  if (!environments.includes(environment as TestEnvironment)) {
+    throw new Error("environment must be one of qa, uat, stage, prod");
+  }
+
+  return environment as TestEnvironment;
+}
+
+function parseProject(value: unknown): BrowserProject {
+  const project = parseString(value, "project");
+
+  if (!browserProjects.includes(project as BrowserProject)) {
+    throw new Error("project must be one of all, chromium, firefox, webkit, mobile-chrome");
+  }
+
+  return project as BrowserProject;
+}
+
+function parseWorkers(value: unknown): number {
+  const workers = value;
+
+  if (typeof workers !== "number" || !Number.isInteger(workers) || workers < 1 || workers > 8) {
+    throw new Error("workers must be an integer between 1 and 8");
+  }
+
+  return workers;
+}
+
+function parseHeadless(value: unknown): boolean {
+  if (typeof value !== "boolean") {
+    throw new Error("headless must be true or false");
+  }
+
+  return value;
+}
+
+export function parseExecutionRequest(body: unknown): ExecutionRequest {
+  if (!isObject(body)) {
+    throw new Error("request body must be an object");
+  }
+
+  const executionId = parseString(body.executionId, "executionId");
+  if (!/^[a-zA-Z0-9_.-]+$/.test(executionId)) {
+    throw new Error("Use letters, numbers, dots, underscores or hyphens for the execution ID.");
+  }
+
+  const grep = parseString(body.grep, "grep");
+  if (/[\r\n\0'‘’‚‛]/u.test(grep)) {
+    throw new Error("Use a single-line filter without single quotes.");
+  }
+  try {
+    new RegExp(grep);
+  } catch {
+    throw new Error("Enter a valid regular expression for the suite filter.");
+  }
+
+  return {
+    executionId,
+    environment: parseEnvironment(body.environment),
+    project: parseProject(body.project),
+    grep,
+    workers: parseWorkers(body.workers),
+    headless: parseHeadless(body.headless),
+  };
+}
+
+// Display for PowerShell and POSIX shells. Runner integrations use the raw args array.
+function quoteArgument(arg: string): string {
+  return /^[a-zA-Z0-9_@=./-]+$/.test(arg) ? arg : "'" + arg + "'";
+}
+
+export function previewCommand(request: ExecutionRequest) {
+  try {
+    return { command: buildRunnerCommand(parseExecutionRequest(request)).command, error: null };
+  } catch (error) {
+    return { command: "", error: error instanceof Error ? error.message : "Invalid request" };
+  }
 }

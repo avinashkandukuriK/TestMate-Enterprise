@@ -176,8 +176,8 @@ export const settingsRows = [
   },
   {
     label: "Deployment mode",
-    value: "Git connected Vercel",
-    detail: "Production updates come from Git pushes, not direct CLI deploys.",
+    value: "Vercel",
+    detail: "Build the Next.js app from the repository root.",
   },
   {
     label: "Remote execution",
@@ -187,8 +187,8 @@ export const settingsRows = [
 ];
 
 export const summaryCards: Array<{ label: string; value: string; icon: LucideIcon; tone: "green" | "blue" | "amber" | "slate" }> = [
-  { label: "Execution API", value: "online", icon: ShieldCheck, tone: "green" },
+  { label: "Execution API", value: "staging", icon: ShieldCheck, tone: "green" },
   { label: "Default Project", value: "chromium", icon: MonitorCog, tone: "blue" },
   { label: "Reporter", value: "JSONL", icon: FileJson, tone: "amber" },
-  { label: "Framework", value: "linked", icon: Boxes, tone: "slate" },
+  { label: "Framework", value: "manual", icon: Boxes, tone: "slate" },
 ];

@@ -7,10 +7,10 @@ export default function ExecutionsPage() {
       <PageHeader
         eyebrow="Runs"
         title="Executions"
-        description="Track staged and completed framework runs. The next backend milestone is attaching these rows to persistent execution records and worker status updates."
+        description="These examples show how completed runs will appear once a runner is connected."
       />
 
-      <Panel title="Execution Queue" description="Current known runs from framework validation and local staging.">
+      <Panel title="Sample executions" description="No live execution history is available.">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] border-collapse text-left text-sm">
             <thead className="bg-[var(--surface)] text-xs uppercase tracking-wide text-[var(--muted)]">

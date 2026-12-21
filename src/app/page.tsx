@@ -8,7 +8,7 @@ import {
   Play,
   TerminalSquare,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { FieldLabel, MetricCard, PageHeader, Panel, StatusBadge } from "@/components/ui";
 import {
   artifactChannels,
@@ -19,14 +19,11 @@ import {
 } from "@/lib/portal-data";
 import {
   browserProjects,
-  buildRunnerCommand,
+  previewCommand,
   environments,
   type BrowserProject,
-  type StagedExecution,
   type TestEnvironment,
 } from "@/lib/execution-contract";
-
-const projects = browserProjects.filter((item) => item !== "all");
 
 const timeline = [
   {
@@ -64,29 +61,20 @@ export default function Home() {
   const [headless, setHeadless] = useState(true);
   const [copied, setCopied] = useState(false);
   const [isStaging, setIsStaging] = useState(false);
-  const [stagedExecution, setStagedExecution] = useState<StagedExecution | null>(null);
   const [requestStatus, setRequestStatus] = useState("Ready to stage a runner request.");
 
-  const executionRequest = useMemo(
-    () => ({ executionId, environment, project, grep, workers, headless }),
-    [environment, executionId, grep, headless, project, workers]
-  );
-
-  const runnerCommand = useMemo(() => {
-    const command = stagedExecution?.runner.command ?? buildRunnerCommand(executionRequest).command;
-    return command;
-  }, [executionRequest, stagedExecution]);
+  const executionRequest = { executionId, environment, project, grep, workers, headless };
+  const { command: runnerCommand, error } = previewCommand(executionRequest);
 
   async function copyCommand() {
     try {
       await navigator.clipboard.writeText(runnerCommand);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
       setRequestStatus("Runner command copied.");
     } catch {
       setRequestStatus("Clipboard permission blocked. Command preview is ready to select.");
     }
-
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1600);
   }
 
   async function stageExecution() {
@@ -105,7 +93,6 @@ export default function Home() {
         throw new Error(payload.error ?? "Unable to stage execution request");
       }
 
-      setStagedExecution(payload);
       setRequestStatus(
         `Execution ${payload.executionId} staged by API for ${payload.request.environment} with ${
           payload.request.project === "all" ? "all projects" : payload.request.project
@@ -122,14 +109,21 @@ export default function Home() {
     <div>
       <PageHeader
         eyebrow="Execution Control"
-        title="Stage and monitor Playwright runs"
-        description="Create a validated execution request, hand it to the framework runner contract, and keep report artifact expectations visible from the first screen."
+        title="Prepare a Playwright run"
+        description="Validate your request here, then run the command in your framework checkout. Staging does not start a browser."
       />
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[360px_1fr]">
         <aside className="space-y-6">
           <Panel title="Runner Request" description="Parameters sent to the framework runner.">
-            <div className="space-y-4 p-4">
+            <fieldset
+              disabled={isStaging}
+              onChange={() => {
+                setCopied(false);
+                setRequestStatus("Ready to stage a runner request.");
+              }}
+              className="min-w-0 space-y-4 p-4"
+            >
               <label className="block">
                 <FieldLabel>Execution ID</FieldLabel>
                 <input
@@ -160,8 +154,7 @@ export default function Home() {
                     onChange={(event) => setProject(event.target.value as BrowserProject)}
                     className="mt-1 h-10 w-full rounded-md border border-[var(--line)] bg-white px-3 text-sm outline-none ring-[#2f7477]/20 transition focus:border-[var(--teal)] focus:ring-4"
                   >
-                    <option value="all">all</option>
-                    {projects.map((item) => (
+                    {browserProjects.map((item) => (
                       <option key={item}>{item}</option>
                     ))}
                   </select>
@@ -201,7 +194,7 @@ export default function Home() {
 
               <button
                 onClick={stageExecution}
-                disabled={isStaging}
+                disabled={isStaging || !!error}
                 className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[var(--teal)] px-4 text-sm font-semibold text-white transition hover:bg-[#286365] disabled:cursor-wait disabled:opacity-70"
               >
                 <Play size={16} aria-hidden="true" />
@@ -209,9 +202,9 @@ export default function Home() {
               </button>
 
               <div className="rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-sm text-[#3b4656]">
-                {requestStatus}
+                <span role="status">{error ?? requestStatus}</span>
               </div>
-            </div>
+            </fieldset>
           </Panel>
 
           <section className="rounded-lg border border-[#263347] bg-[#172033] text-white shadow-sm">
@@ -220,13 +213,14 @@ export default function Home() {
                 <TerminalSquare size={17} />
                 <h3 className="text-sm font-semibold">Runner Command</h3>
               </div>
-              <p className="mt-1 text-xs text-white/60">Run from the root of your playwright checkout</p>
+              <p className="mt-1 text-xs text-white/60">Run from the framework root in PowerShell or a POSIX shell</p>
             </div>
             <div className="p-4">
               <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-words rounded-md bg-black/25 p-3 font-mono text-xs leading-5 text-[#dbe7e9]">
-                {runnerCommand}
+                {error ?? runnerCommand}
               </pre>
               <button
+                disabled={!runnerCommand || isStaging}
                 onClick={copyCommand}
                 className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-md border border-white/15 px-3 text-sm font-medium text-white transition hover:bg-white/10"
               >
@@ -245,7 +239,7 @@ export default function Home() {
             })}
           </div>
 
-          <Panel title="Execution Lifecycle" description={`${executionId} - ${environment} - ${grep} - ${project === "all" ? "browser matrix" : project}`}>
+          <Panel title="Example execution lifecycle" description={`${executionId} - ${environment} - ${grep} - ${project === "all" ? "browser matrix" : project}`}>
             <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px]">
               <div className="border-b border-[var(--line-soft)] p-4 lg:border-b-0 lg:border-r">
                 <div className="space-y-4">
@@ -303,7 +297,7 @@ export default function Home() {
             </Panel>
           </div>
 
-          <Panel title="Recent Executions" description="Current framework validation baseline and staged manual requests.">
+          <Panel title="Sample executions" description="Example data. Staged requests are not saved.">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[860px] border-collapse text-left text-sm">
                 <thead className="bg-[var(--surface)] text-xs uppercase tracking-wide text-[var(--muted)]">
