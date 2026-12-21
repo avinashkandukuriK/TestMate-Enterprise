@@ -74,7 +74,7 @@ export default function Home() {
 
   const runnerCommand = useMemo(() => {
     const command = stagedExecution?.runner.command ?? buildRunnerCommand(executionRequest).command;
-    return command.replace("node runner/", "node ../playwright-enterprise/runner/");
+    return command;
   }, [executionRequest, stagedExecution]);
 
   async function copyCommand() {
@@ -220,7 +220,7 @@ export default function Home() {
                 <TerminalSquare size={17} />
                 <h3 className="text-sm font-semibold">Runner Command</h3>
               </div>
-              <p className="mt-1 text-xs text-white/60">Backend-safe command contract</p>
+              <p className="mt-1 text-xs text-white/60">Run from the root of your playwright checkout</p>
             </div>
             <div className="p-4">
               <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-words rounded-md bg-black/25 p-3 font-mono text-xs leading-5 text-[#dbe7e9]">

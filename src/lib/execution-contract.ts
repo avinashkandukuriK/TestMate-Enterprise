@@ -57,7 +57,7 @@ export function buildRunnerCommand(request: ExecutionRequest): StagedExecution["
       WORKERS: String(request.workers),
       HEADLESS: String(request.headless),
     },
-    workingDirectory: "playwright-enterprise",
+    workingDirectory: ".",
   };
 }
 

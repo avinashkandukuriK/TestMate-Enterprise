@@ -7,7 +7,7 @@ Keep this project focused on portal concerns:
 - execution request UI
 - run status and history
 - artifact and event visibility
-- future backend integration with `../playwright-enterprise/runner/run-tests.cjs`
+- future backend integration with `runner/run-tests.cjs in the separate playwright repository`
 
 Do not move Playwright framework code into this app. Shared execution contracts can move into a dedicated package later.
 

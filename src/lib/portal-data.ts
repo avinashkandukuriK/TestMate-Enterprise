@@ -166,7 +166,7 @@ export const environmentRows = [
 export const settingsRows = [
   {
     label: "Framework path",
-    value: "playwright-enterprise",
+    value: "Root of the playwright checkout",
     detail: "Runner commands execute from this working directory.",
   },
   {
