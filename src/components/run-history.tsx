@@ -1,228 +1,499 @@
 "use client";
-import { useState } from "react";
+import { useState, Suspense } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import {
-  ArrowRight,
-  ChevronDown,
-  History,
-  RefreshCw,
-  Search,
-  RotateCcw,
-  Download,
-} from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { Layers, Activity, Clock, CircleCheck, CircleX } from "lucide-react";
 import { usePortal, type Run } from "./portal-shell";
 import { Connection } from "./ui";
-import { projects } from "@/lib/portal-data";
-import { previewCommand } from "@/lib/execution-contract";
+import {
+  Badge,
+  Refresh,
+  Pages,
+  Select,
+  numberOf,
+  duration,
+  stats,
+  csv,
+  complete,
+  statusOf,
+} from "./metrics";
+import { projects, suites, profiles } from "@/lib/portal-data";
+import { ReportButtons } from "./report-buttons";
 
-export function Refresh() {
-  const { refresh, loading } = usePortal();
+function RunTable({
+  rows,
+  compact = false,
+}: {
+  rows: Run[];
+  compact?: boolean;
+}) {
+  const { date, launch } = usePortal();
   return (
-    <button className="secondary" disabled={loading} onClick={() => refresh()}>
-      <RefreshCw className={loading ? "spin" : ""} />
-      Refresh
-    </button>
-  );
-}
-
-function RunRow({ run }: { run: Run }) {
-  const { prepare } = usePortal();
-  const router = useRouter();
-  const passed = run.tests.filter((t) => t.status === "PASSED").length;
-  const data = run.request;
-  const url =
-    "data:application/json;charset=utf-8," +
-    encodeURIComponent(JSON.stringify(run, null, 2));
-  return (
-    <details className="run">
-      <summary>
-        <div>
-          <strong>{data.executionId}</strong>
-          <small>
-            {data.environment.toUpperCase()} / {projects[data.project]} /{" "}
-            {data.grep}
-          </small>
-        </div>
-        <time>
-          {new Date(run.created_at).toLocaleString(undefined, {
-            month: "short",
-            day: "numeric",
-            hour: "numeric",
-            minute: "2-digit",
+    <div className="scroll historyTable">
+      <table>
+        <thead>
+          <tr>
+            {[
+              "Execution",
+              "Status",
+              "Environment",
+              "Project",
+              "Pass / Fail / Skip",
+              "Pass rate",
+              "Duration",
+              ...(compact ? [] : ["Submitted", "Actions"]),
+            ].map((n) => (
+              <th key={n}>{n}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const a = stats([r]);
+            return (
+              <tr key={r.id}>
+                <td>
+                  <Link className="jump" href={"/executions/" + r.id}>
+                    {r.request.executionId}
+                  </Link>
+                  <small>
+                    {numberOf(r)} · {r.request.grep}
+                  </small>
+                </td>
+                <td>
+                  <Badge status={r.status} />
+                </td>
+                <td>{r.request.environment.toUpperCase()}</td>
+                <td>{projects[r.request.project]}</td>
+                <td>
+                  {a.total ? [a.passed, a.failed, a.skipped].join(" / ") : "—"}
+                </td>
+                <td>
+                  {a.rate}
+                  {a.total > 0 && (
+                    <div
+                      className="meter"
+                      style={{ background: gradient(a) }}
+                    />
+                  )}
+                </td>
+                <td>{r.status === "QUEUED" ? "—" : duration(r.duration_ms)}</td>
+                {!compact && (
+                  <>
+                    <td>{date(r.created_at)}</td>
+                    <td>
+                      <div className="tools">
+                        {complete(r) && <ReportButtons run={r} small />}
+                        <button
+                          className="link"
+                          onClick={() => launch(r.request)}
+                        >
+                          Run again
+                        </button>
+                      </div>
+                    </td>
+                  </>
+                )}
+              </tr>
+            );
           })}
-        </time>
-        <span className={"badge " + run.status}>
-          {run.status.toLowerCase()}
-        </span>
-        <ChevronDown />
-      </summary>
-      <div className="run-body">
-        <p>
-          {passed} of {run.tests.length} reported tests passed ·{" "}
-          {(run.duration_ms / 1000).toFixed(1)} s · {data.workers} worker
-          {data.workers === 1 ? "" : "s"}
-        </p>
-        <small>
-          Run ID <code>{run.id}</code>
-        </small>
-        {run.status === "QUEUED" && (
-          <p>
-            Waiting for a runner. Start <code>npm run agent</code> on your test
-            machine.
-          </p>
-        )}
-        {run.status === "INTERRUPTED" && (
-          <p>
-            The job expired or the runner stopped reporting. Check your runner
-            before retrying.
-          </p>
-        )}
-        {run.tests.map((t, i) => (
-          <div key={i} className="case">
-            <span className={"badge " + t.status}>
-              {t.status.toLowerCase()}
-            </span>
-            <div>
-              {t.title}
-              <small>
-                {t.projectName} · {t.durationMs} ms · {t.retry} retries
-              </small>
-            </div>
-          </div>
-        ))}
-        <div className="actions">
-          {!previewCommand(data).error && (
-            <button
-              className="secondary"
-              onClick={() => {
-                prepare(data);
-                router.push("/");
-              }}
-            >
-              <RotateCcw />
-              Reuse settings
-            </button>
-          )}
-          <a className="secondary" href={url} download={run.id + ".json"}>
-            <Download />
-            Summary
-          </a>
-          {["PASSED", "FAILED"].includes(run.status) && (
-            <Link className="link" href={"/artifacts?run=" + run.id}>
-              Artifacts <ArrowRight />
-            </Link>
-          )}
-        </div>
-      </div>
-    </details>
+        </tbody>
+      </table>
+    </div>
   );
 }
-export function RunHistory({ compact = false }: { compact?: boolean }) {
-  const { connected, runs, error } = usePortal();
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("");
-  const matches = compact
-    ? runs.slice(0, 4)
-    : runs.filter(
-        (run) =>
-          (!status || run.status === status) &&
-          [
-            run.id,
-            run.request.executionId,
-            run.request.environment,
-            run.request.project,
-            run.request.grep,
-          ]
-            .join(" ")
-            .toLowerCase()
-            .includes(query.toLowerCase().trim()),
-      );
+function gradient(a: ReturnType<typeof stats>, circle = false) {
+  const start = (100 * a.passed) / (a.total || 1),
+    end = (100 * (a.passed + a.failed)) / (a.total || 1);
   return (
-    <section className="panel history">
-      <div className="panel-title">
-        <h2>
-          <History />
-          {compact ? "Recent executions" : "Run history"}
-        </h2>
-        {connected &&
-          (compact ? (
-            <Link className="link" href="/executions">
-              View all <ArrowRight />
-            </Link>
-          ) : (
-            <Refresh />
+    (circle ? "conic-gradient(" : "linear-gradient(to right,") +
+    "#109b87 " +
+    start +
+    "%,#e56677 " +
+    start +
+    "% " +
+    end +
+    "%,#dbe3ed " +
+    end +
+    "%)"
+  );
+}
+const statuses = [
+  "",
+  "RUNNING",
+  "QUEUED",
+  "FAILED",
+  "PASSED",
+  "INTERRUPTED",
+  "ACTIVE",
+];
+export function RunHistory({ compact = false }: { compact?: boolean }) {
+  return (
+    <Suspense fallback={<p>Loading executions…</p>}>
+      <Workspace compact={compact} />
+    </Suspense>
+  );
+}
+function Workspace({ compact }: { compact: boolean }) {
+  const params = useSearchParams();
+  const { runs, connected, now, display, launch } = usePortal();
+  const [order, sort] = useState(params.get("sort") || "new");
+  const [query, setQuery] = useState(params.get("q") || "");
+  const get = (k: string) => params.get(k) || "";
+  const days = Number(get("days")) || (compact ? 7 : 10);
+  const filters = new URLSearchParams(params);
+  function url(
+    key: string,
+    value: string,
+    base = compact ? "/" : "/executions",
+  ) {
+    const next = new URLSearchParams(filters);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    return base + "?" + next.toString();
+  }
+  function apply(key: string, value: string) {
+    window.history.replaceState(null, "", url(key, value));
+  }
+  const date = new Intl.DateTimeFormat("en-CA", {
+    timeZone: display.zone,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+  const keys = Array.from(
+    { length: days === 1 ? 1 : days === 3 ? 3 : days === 7 ? 7 : 10 },
+    (_, i) => date.format(now - i * 86400000),
+  ).reverse();
+  const rows = runs.filter(
+    (r) =>
+      (days === 10 || keys.includes(date.format(r.created_at))) &&
+      (!get("env") || get("env") === r.request.environment) &&
+      (!get("project") || r.request.project === get("project")) &&
+      (!get("suite") || get("suite") === r.request.grep) &&
+      [
+        r.request.grep,
+        r.id,
+        r.request.executionId,
+        numberOf(r),
+        r.request.project,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
+  function match(r: Run, s: string) {
+    return (
+      !s ||
+      r.status === s ||
+      (s === "ACTIVE" && ["QUEUED", "RUNNING"].includes(r.status))
+    );
+  }
+  const filtered = rows
+    .filter((r) => match(r, get("status")))
+    .sort((a, b) =>
+      order === "duration"
+        ? b.duration_ms - a.duration_ms
+        : order === "name"
+          ? a.request.executionId.localeCompare(b.request.executionId)
+          : order === "old"
+            ? a.number - b.number
+            : b.number - a.number,
+    );
+  const a = stats(rows);
+  if (!connected)
+    return (
+      <section className="panel">
+        <Connection description="Connect to see execution results, private reports and runner availability." />
+      </section>
+    );
+  const controls = (
+    <div className="tools controls">
+      {!compact && (
+        <input
+          aria-label="Search executions"
+          type="search"
+          placeholder="Search name, number or Run ID"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            apply("q", e.target.value);
+          }}
+        />
+      )}
+      <Select
+        label="Period"
+        options={[
+          ["1", "Today"],
+          ["3", "Last 3 days"],
+          ["7", "Last 7 days"],
+          ["10", "Last 10 days"],
+        ]}
+        value={String(days)}
+        change={(v) => apply("days", v)}
+      />
+      <Select
+        label="Environment"
+        value={get("env")}
+        change={(v) => apply("env", v)}
+        options={[
+          ["", "All environments"],
+          ...Object.keys(profiles).map<[string, string]>((v) => [
+            v,
+            v.toUpperCase(),
+          ]),
+        ]}
+      />
+      <Select
+        label="Project"
+        value={get("project")}
+        change={(v) => apply("project", v)}
+        options={[["", "All projects"], ...Object.entries(projects)]}
+      />
+      <Select
+        label="Suite"
+        value={get("suite")}
+        change={(v) => apply("suite", v)}
+        options={[
+          ["", "All suites"],
+          ...suites.map<[string, string]>((s) => [s.tag, s.name]),
+        ]}
+      />
+      {!compact && (
+        <Select
+          label="Sort executions"
+          options={[
+            ["new", "Newest first"],
+            ["old", "Oldest first"],
+            ["duration", "Longest first"],
+            ["name", "Execution name"],
+          ]}
+          value={order}
+          change={(v) => {
+            sort(v);
+            apply("sort", v);
+          }}
+        />
+      )}
+      <button
+        className="secondary"
+        onClick={() => {
+          window.history.replaceState(null, "", location.pathname);
+          setQuery("");
+          sort("new");
+        }}
+      >
+        Reset
+      </button>
+      <Refresh />
+    </div>
+  );
+  if (!compact)
+    return (
+      <>
+        <div className="tabs">
+          {statuses.map((s) => (
+            <button
+              key={s}
+              aria-pressed={s === get("status")}
+              onClick={() => apply("status", s)}
+            >
+              {s.toLowerCase() || "All"} ·{" "}
+              {rows.filter((r) => match(r, s)).length}
+            </button>
           ))}
+        </div>
+        <section className="panel pad">
+          {controls}
+          <button
+            className="link"
+            disabled={!filtered.length}
+            onClick={() =>
+              csv("executions", [
+                [
+                  "Number",
+                  "Name",
+                  "Run ID",
+                  "Environment",
+                  "Project",
+                  "Suite",
+                  "Status",
+                  "Duration ms",
+                  "Submitted UTC",
+                  "Passed",
+                  "Failed",
+                  "Skipped",
+                ],
+                ...filtered.map((r) => {
+                  const m = stats([r]);
+                  return [
+                    numberOf(r),
+                    r.request.executionId,
+                    r.id,
+                    r.request.environment,
+                    r.request.project,
+                    r.request.grep,
+                    r.status,
+                    r.duration_ms,
+                    new Date(r.created_at).toISOString(),
+                    m.passed,
+                    m.failed,
+                    m.skipped,
+                  ];
+                }),
+              ])
+            }
+          >
+            Export CSV
+          </button>
+          <Pages
+            items={filtered}
+            noun="executions"
+            key={params.toString() + query + order}
+          >
+            {(list) => <RunTable rows={list} />}
+          </Pages>
+        </section>
+      </>
+    );
+  filters.set("days", String(days));
+  const cards = [
+    ["Total executions", rows.length, Layers, ""],
+    ["Test pass rate", a.rate, CircleCheck, ""],
+    ["Failed tests", a.failed, CircleX, "FAILED"],
+    [
+      "Active runs",
+      rows.filter((r) => match(r, "ACTIVE")).length,
+      Activity,
+      "ACTIVE",
+    ],
+    ["Avg. duration", a.avg, Clock, ""],
+  ] as const;
+  const byDay = keys.map((k) =>
+    stats(rows.filter((r) => date.format(r.created_at) === k)),
+  );
+  const max = Math.max(1, ...byDay.map((day) => day.total));
+  const failures = new Map<string, number>();
+  for (const t of a.tests)
+    if (statusOf(t) === "FAILED") {
+      const name = t.projectName + " · " + t.title;
+      failures.set(name, (failures.get(name) || 0) + 1);
+    }
+  return (
+    <>
+      {controls}
+      <div className="metrics">
+        {cards.map(([title, value, Icon, status]) => (
+          <Link
+            key={title}
+            className="panel"
+            href={url("status", status, "/executions")}
+          >
+            <Icon />
+            {title}
+            <strong>{value}</strong>
+          </Link>
+        ))}
       </div>
-      {!connected ? (
-        <Connection description="Use your operator token to queue tests and see results from your runner." />
+      {!rows.length ? (
+        <section className="panel empty">
+          <h2>
+            {runs.length
+              ? "No executions match these filters"
+              : "No executions yet"}
+          </h2>
+          <button className="primary" onClick={() => launch()}>
+            Configure a run
+          </button>
+        </section>
       ) : (
         <>
-          {error && (
-            <div role="alert" className="err pad">
-              {error} {compact && <Refresh />}
+          <div className="charts">
+            <section className="panel pad">
+              <div className="row">
+                <h2>Test results by day</h2>
+                <small>{a.total} reported tests</small>
+              </div>
+              <div className="plot">
+                {byDay.map((m, i) => (
+                  <div
+                    key={i}
+                    className="column"
+                    title={
+                      keys[i] +
+                      " · " +
+                      m.passed +
+                      " passed, " +
+                      m.failed +
+                      " failed, " +
+                      m.skipped +
+                      " skipped"
+                    }
+                    style={{
+                      height: (100 * m.total) / max + "%",
+                      background: gradient(m).replace("to right", "to top"),
+                    }}
+                  >
+                    <small>{keys[i].slice(-5)}</small>
+                    <b>{m.total}</b>
+                  </div>
+                ))}
+              </div>
+            </section>
+            <section className="panel pad">
+              <h2>Result distribution</h2>
+              <div className="distribution">
+                <div className="ring" style={{ background: gradient(a, true) }}>
+                  <b>{a.rate}</b>
+                </div>
+                <div>
+                  <p>🟢 Passed · {a.passed}</p>
+                  <p>🔴 Failed · {a.failed}</p>
+                  <p>⚪ Skipped · {a.skipped}</p>
+                </div>
+              </div>
+            </section>
+          </div>
+          <section className="panel pad">
+            <div className="row">
+              <h2>Recent executions</h2>
+              <Link className="jump" href={"/executions?" + filters}>
+                View all →
+              </Link>
             </div>
-          )}
-          {!compact && (
-            <div className="filters">
-              <label>
-                <Search />
-                <input
-                  aria-label="Search runs"
-                  placeholder="Search runs, tags or projects"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-              </label>
-              <select
-                aria-label="Filter by status"
-                value={status}
-                onChange={(e) => setStatus(e.target.value)}
-              >
-                <option value="">All statuses</option>
-                {["QUEUED", "RUNNING", "PASSED", "FAILED", "INTERRUPTED"].map(
-                  (s) => (
-                    <option key={s} value={s}>
-                      {s[0] + s.slice(1).toLowerCase()}
-                    </option>
-                  ),
-                )}
-              </select>
-            </div>
-          )}
-          {matches.map((run) => (
-            <RunRow run={run} key={run.id} />
-          ))}
-          {!matches.length && (
-            <div className="empty">
-              <h3>{runs.length ? "No matching runs" : "No executions yet"}</h3>
-              {runs.length ? (
-                <button
-                  className="secondary"
-                  onClick={() => {
-                    setQuery("");
-                    setStatus("");
-                  }}
-                >
-                  Clear filters
-                </button>
-              ) : compact ? (
-                <p>Your first queued test will appear here.</p>
-              ) : (
-                <Link className="primary" href="/">
-                  Configure a run
-                </Link>
-              )}
-            </div>
-          )}
-          <div className="foot">
-            {runs.some((r) => ["QUEUED", "RUNNING"].includes(r.status))
-              ? "Active runs refresh every 8 seconds."
-              : "Select a run for details."}
-            {compact && <Refresh />}
+            <RunTable compact rows={rows.slice(0, 5)} />
+          </section>
+          <div className="breakdowns">
+            {(["project", "environment"] as const).map((k) => (
+              <section className="panel pad" key={k}>
+                <h2>{k === "project" ? "Project" : "Environment"} pass rate</h2>
+                {Array.from(new Set(rows.map((r) => r.request[k]))).map((v) => (
+                  <Link
+                    key={v}
+                    className="row jump"
+                    href={url(k === "project" ? k : "env", v, "/executions")}
+                  >
+                    {v}
+                    <b>{stats(rows.filter((r) => r.request[k] === v)).rate}</b>
+                  </Link>
+                ))}
+              </section>
+            ))}
+            <section className="panel pad">
+              <h2>Most frequent failures</h2>
+              {!failures.size && <p>No failed tests</p>}
+              {[...failures]
+                .sort((x, y) => y[1] - x[1])
+                .slice(0, 5)
+                .map(([name, count]) => (
+                  <p key={name}>
+                    {name} · {count}
+                  </p>
+                ))}
+            </section>
           </div>
         </>
       )}
-    </section>
+    </>
   );
 }

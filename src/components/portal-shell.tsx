@@ -6,12 +6,21 @@ import {
   useEffect,
   useState,
   useRef,
-  useCallback,
+  useEffectEvent,
   type ReactNode,
 } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
-import { Play, Menu, X, KeyRound, LogOut, LoaderCircle } from "lucide-react";
+import {
+  Plus,
+  PanelLeft,
+  Play,
+  Menu,
+  X,
+  KeyRound,
+  LogOut,
+  LoaderCircle,
+} from "lucide-react";
 import {
   initial,
   loadDefaults,
@@ -20,13 +29,25 @@ import {
 } from "@/lib/portal-data";
 import type { ExecutionRequest } from "@/lib/execution-contract";
 
+import { Drawer } from "./drawer";
+export type Agent = { name: string; os: string; seen: number };
 export type Run = {
+  counts?: { total: number; passed: number; skipped: number };
+  number: number;
+  started: number | null;
+  updated_at: number;
+  runner: string | null;
+  report: string | null;
+  expires: number | null;
   id: string;
   status: string;
   created_at: number;
   duration_ms: number;
   request: ExecutionRequest;
   tests: {
+    testId?: string;
+    failureCategory?: string;
+    flaky?: boolean;
     title: string;
     projectName: string;
     durationMs: number;
@@ -54,6 +75,23 @@ async function call(action: string, token: string, body?: object) {
 }
 
 function useWorkspace(show: () => void, close: () => void) {
+  const router = useRouter();
+  const path = usePathname();
+  const [drawer, setDrawer] = useState(false);
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [now, setNow] = useState(0);
+  const [display, setDisplay] = useState({
+    zone: "UTC",
+    locale: "en-US",
+    compact: false,
+  });
+  function date(ms: number) {
+    return new Date(ms).toLocaleString(display.locale, {
+      timeZone: display.zone,
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+  }
   const [draft, setDraft] = useState(initial);
   const [defaults, setDefaults] = useState(initial);
   const [runs, setRuns] = useState<Run[]>([]);
@@ -71,6 +109,14 @@ function useWorkspace(show: () => void, close: () => void) {
 
   useEffect(() => {
     const id = setTimeout(() => {
+      try {
+        const pref = JSON.parse(localStorage.getItem("tm.view") || "null");
+        if (pref) {
+          new Intl.DateTimeFormat(pref.locale, { timeZone: pref.zone });
+          setDisplay(pref);
+        }
+      } catch {}
+      setNow(Date.now());
       const saved = loadDefaults();
       setDefaults(saved);
       setDraft(saved);
@@ -90,58 +136,103 @@ function useWorkspace(show: () => void, close: () => void) {
     setNotice("");
     setQueued("");
   }
-  const disconnect = useCallback(() => {
+  function launch(values = defaults) {
+    prepare(
+      values === defaults
+        ? {
+            ...values,
+            executionId:
+              values.grep.slice(1) +
+              "-" +
+              values.environment +
+              "-" +
+              crypto.randomUUID().slice(0, 6),
+          }
+        : values,
+    );
+    setDrawer(true);
+  }
+  function disconnect() {
     token.current = "";
     version.current++;
     pending.current = null;
     setConnected(false);
     setRuns([]);
+    setAgents([]);
+    setDrawer(false);
+    setDraft(defaults);
     setError("");
     setQueued("");
     setNotice("");
     setLoading(false);
-  }, []);
-  const refresh = useCallback(
-    async (candidate?: string) => {
-      const value = candidate ?? token.current;
-      if (!value) return false;
-      const request = ++version.current;
-      setLoading(true);
-      try {
-        const data = await call("history", value);
-        if (request !== version.current) return false;
-        if (!Array.isArray(data.runs))
-          throw new Error("Execution history is unavailable.");
-        token.current = value;
-        setRuns(data.runs);
-        setConnected(true);
-        setError("");
-        setNotice("");
-        return true;
-      } catch (err) {
-        if (request !== version.current) return false;
-        if ((err as { status?: number }).status === 401 && !candidate)
-          disconnect();
-        setError(err instanceof Error ? err.message : "Unable to connect.");
-        return false;
-      } finally {
-        if (request === version.current) setLoading(false);
+  }
+  async function refresh(candidate?: string) {
+    const value = candidate ?? token.current;
+    if (!value) return false;
+    const request = ++version.current;
+    setLoading(true);
+    try {
+      const data = await call("history", value, {
+        before: Number.MAX_SAFE_INTEGER,
+      });
+      let before = data.next;
+      while (before && request === version.current) {
+        const batch = await call("history", value, { before });
+        if (batch.next && batch.next >= before)
+          throw Error("Invalid history cursor");
+        data.runs.push(...batch.runs);
+        before = batch.next;
       }
-    },
-    [disconnect],
-  );
-  const active = runs.some((run) => ["RUNNING", "QUEUED"].includes(run.status));
+      const key = path.split("/")[2];
+      const index = (data.runs as Run[]).findIndex(
+        (r) =>
+          r.id === key ||
+          "EXE-" + r.number.toString(36).toUpperCase() === key?.toUpperCase(),
+      );
+      if (request !== version.current) return false;
+      if (index >= 0) {
+        const full = await call("history", value, {
+          number: data.runs[index].number,
+        });
+        if (full.runs.length) data.runs[index] = full.runs[0];
+      }
+      if (request !== version.current) return false;
+      if (!Array.isArray(data.runs))
+        throw new Error("Execution history is unavailable.");
+      token.current = value;
+      setRuns(data.runs);
+      setAgents(data.agents || []);
+      setNow(data.now);
+      setConnected(true);
+      setError("");
+      setNotice("");
+      return true;
+    } catch (err) {
+      if (request !== version.current) return false;
+      if ((err as { status?: number }).status === 401 && !candidate)
+        disconnect();
+      setError(err instanceof Error ? err.message : "Unable to connect.");
+      return false;
+    } finally {
+      if (request === version.current) setLoading(false);
+    }
+  }
+  const poll = useEffectEvent(() => void refresh());
+  const onRoute = useEffectEvent(() => {
+    if (connected && path.startsWith("/executions/")) void refresh();
+  });
   useEffect(() => {
-    if (
-      !connected ||
-      loading ||
-      (!active && (!queued || runs.some((run) => run.id === queued))) ||
-      error
-    )
-      return;
-    const timer = setTimeout(() => void refresh(), 8000);
+    onRoute();
+  }, [path]);
+  const active = runs.some(
+    (run) =>
+      ["RUNNING", "QUEUED"].includes(run.status) || run.report === "Generating",
+  );
+  useEffect(() => {
+    if (!connected || loading) return;
+    const timer = setTimeout(() => poll(), active ? 8000 : 30000);
     return () => clearTimeout(timer);
-  }, [active, connected, loading, refresh, queued, error, runs]);
+  }, [active, connected, loading, queued, error, runs]);
 
   async function enqueue() {
     if (!token.current || busy.current) return;
@@ -159,7 +250,7 @@ function useWorkspace(show: () => void, close: () => void) {
       if (token.current !== credential) return;
       const status = (err as { status?: number }).status;
       if (status === 401) disconnect();
-      if (status !== 409) {
+      {
         setNotice(
           err instanceof Error ? err.message : "Unable to queue the run.",
         );
@@ -172,6 +263,8 @@ function useWorkspace(show: () => void, close: () => void) {
     if (token.current !== credential) return;
     pending.current = null;
     setQueued(id);
+    setDrawer(false);
+    router.push("/executions/" + id);
     await refresh();
   }
   const selected = runs.find((r) => r.id === queued);
@@ -179,7 +272,32 @@ function useWorkspace(show: () => void, close: () => void) {
     setError("");
     show();
   }
+  async function fetchReport(id: string) {
+    const value = token.current;
+    try {
+      const data = await call("report", value, { id });
+      if (!value || value !== token.current) throw Error();
+      const bytes = Uint8Array.from(atob(data.html), (c) => c.charCodeAt(0));
+      return await new Response(
+        new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")),
+      ).text();
+    } catch (e) {
+      if ((e as { status?: number }).status === 401) disconnect();
+      throw Error("Report expired or unavailable. Refresh and try again.");
+    }
+  }
+  const online = agents.some((a) => now - a.seen < 75000);
   return {
+    drawer,
+    setDrawer,
+    launch,
+    agents,
+    online,
+    now,
+    fetchReport,
+    display,
+    date,
+    setDisplay,
     draft,
     prepare,
     defaults,
@@ -216,12 +334,19 @@ export function PortalShell({ children }: { children: ReactNode }) {
     () => dialog.current?.close(),
   );
   const pathname = usePathname();
+  const [collapsed, collapse] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [input, setInput] = useState("");
   return (
     <Workspace.Provider value={state}>
-      <header className="top">
-        <div className="wrap bar">
+      <div
+        className={
+          "workspace " +
+          (collapsed ? "slim " : "") +
+          (state.display.compact ? "compact" : "")
+        }
+      >
+        <aside className={expanded ? "visible" : ""}>
           <Link href="/" className="brand" onClick={() => setExpanded(false)}>
             <span>
               <Play size={18} fill="currentColor" />
@@ -237,43 +362,89 @@ export function PortalShell({ children }: { children: ReactNode }) {
               <Link
                 key={href}
                 href={href}
-                aria-current={pathname === href ? "page" : undefined}
+                title={label}
+                aria-label={label}
+                aria-current={
+                  pathname === href ||
+                  (href !== "/" && pathname.startsWith(href + "/"))
+                    ? "page"
+                    : undefined
+                }
                 onClick={() => setExpanded(false)}
               >
                 <Icon />
-                {label}
+                <span>{label}</span>
               </Link>
             ))}
           </nav>
-          <div className="session">
-            {state.connected ? (
-              <button
-                className="account"
-                onClick={state.disconnect}
-                disabled={state.sending}
-              >
-                <LogOut />
-                Disconnect
-              </button>
-            ) : (
-              <button className="account" onClick={state.open}>
-                <KeyRound />
-                Connect
-              </button>
-            )}
+          <Link
+            href="/runners"
+            className="agentLink"
+            onClick={() => setExpanded(false)}
+          >
+            {state.connected
+              ? state.online
+                ? "● Runner online"
+                : "○ Runner offline"
+              : "○ Disconnected"}
+          </Link>
+        </aside>
+        <div className="canvas">
+          <header className="toolbar">
             <button
-              className="menu"
-              aria-controls="navigation"
-              aria-label="Navigation menu"
-              aria-expanded={expanded}
-              onClick={() => setExpanded(!expanded)}
+              className="icon collapseNav"
+              aria-label="Toggle sidebar"
+              onClick={() => collapse(!collapsed)}
             >
-              {expanded ? <X /> : <Menu />}
+              <PanelLeft />
             </button>
-          </div>
+            <strong>
+              {navigation.find(
+                (n) => pathname.split("/")[1] === n.href.slice(1),
+              )?.label || "Executions"}
+            </strong>
+            <div className="session">
+              <button className="primary" onClick={() => state.launch()}>
+                <Plus />
+                New execution
+              </button>
+              {state.connected ? (
+                <button
+                  className="account"
+                  onClick={state.disconnect}
+                  disabled={state.sending}
+                >
+                  <LogOut />
+                  Disconnect
+                </button>
+              ) : (
+                <button className="account" onClick={state.open}>
+                  <KeyRound />
+                  Connect
+                </button>
+              )}
+              <button
+                className="menu"
+                aria-controls="navigation"
+                aria-label="Navigation menu"
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+              >
+                {expanded ? <X /> : <Menu />}
+              </button>
+            </div>
+          </header>
+          <main className="wrap">
+            {state.error && state.connected && (
+              <p className="err" role="alert">
+                {state.error}
+              </p>
+            )}
+            {children}
+          </main>
         </div>
-      </header>
-      <main className="wrap">{children}</main>
+      </div>
+      {state.drawer && <Drawer />}
       <dialog
         ref={dialog}
         aria-labelledby="login-title"
@@ -313,10 +484,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
               onChange={(e) => setInput(e.target.value)}
             />
           </label>
-          <p className="hint">
-            In the framework folder, open <code>.env.operator</code> and copy
-            the value after the equals sign.
-          </p>
+
           {state.error && (
             <p className="err" role="alert">
               {state.error}

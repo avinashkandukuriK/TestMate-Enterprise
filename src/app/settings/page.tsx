@@ -66,7 +66,25 @@ function Defaults({
 
 export default function Settings() {
   const [message, setMessage] = useState("");
-  const { connected, open, disconnect, defaults, sending } = usePortal();
+  const {
+    connected,
+    open,
+    disconnect,
+    defaults,
+    sending,
+    display,
+    setDisplay,
+  } = usePortal();
+  const [feedback, notify] = useState("");
+  function change(next: typeof display) {
+    try {
+      localStorage.setItem("tm.view", JSON.stringify(next));
+      setDisplay(next);
+      notify("Display preferences saved.");
+    } catch {
+      notify("Browser storage unavailable.");
+    }
+  }
   return (
     <>
       <Heading
@@ -79,26 +97,70 @@ export default function Settings() {
           setMessage={setMessage}
           key={JSON.stringify(defaults)}
         />
-        <section className="panel pad stack">
-          <h2>
-            <KeyRound />
-            Operator access
-          </h2>
-          <p>
-            {connected
-              ? "Connected for this session. Disconnecting clears the token and history from this page."
-              : "Connect to submit tests and view execution history. Your operator token is never saved in browser storage."}
-          </p>
-          <div>
-            <button
-              className="secondary"
-              disabled={sending}
-              onClick={connected ? disconnect : open}
-            >
-              {connected ? "Disconnect operator" : "Connect with token"}
-            </button>
-          </div>
-        </section>
+        <div className="stack">
+          <section className="panel pad stack">
+            <h2>General</h2>
+            <label>
+              Time zone
+              <select
+                value={display.zone}
+                onChange={(e) => change({ ...display, zone: e.target.value })}
+              >
+                {["UTC", ...Intl.supportedValuesOf("timeZone")].map((z) => (
+                  <option key={z}>{z}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Date format
+              <select
+                value={display.locale}
+                onChange={(e) => change({ ...display, locale: e.target.value })}
+              >
+                <option value="en-US">Month day, year · 12 hour</option>
+                <option value="en-GB">Day month year · 24 hour</option>
+              </select>
+            </label>
+            <label className="toggle">
+              Compact tables
+              <input
+                type="checkbox"
+                checked={display.compact}
+                onChange={(e) =>
+                  change({ ...display, compact: e.target.checked })
+                }
+              />
+            </label>
+            <small role="status">{feedback}</small>
+          </section>
+          <section className="panel pad stack">
+            <h2>
+              <KeyRound />
+              Operator access
+            </h2>
+            <p>
+              {connected
+                ? "Connected for this session. Disconnecting clears the token and history from this page."
+                : "Connect to submit tests and view execution history. Your operator token is never saved in browser storage."}
+            </p>
+            <div>
+              <button
+                className="secondary"
+                disabled={sending}
+                onClick={connected ? disconnect : open}
+              >
+                {connected ? "Disconnect operator" : "Connect with token"}
+              </button>
+            </div>
+          </section>
+          <section className="panel pad stack">
+            <h2>Data retention</h2>
+            <p>
+              Private history and reports are kept for up to 10 days. Hosted
+              reports can expire earlier. Preferences stay in this browser.
+            </p>
+          </section>
+        </div>
       </div>
     </>
   );

@@ -13,66 +13,259 @@ export function openQueue(file: string) {
       lease TEXT, duration_ms INTEGER NOT NULL DEFAULT 0, tests TEXT NOT NULL DEFAULT '[]'
     );
     CREATE INDEX IF NOT EXISTS run_age ON runs(created_at);`);
+  // Assign retained jobs a stable number once, including pre-upgrade rows.
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const columns = db.prepare("PRAGMA table_info(runs)").all();
+    for (const field of [
+      "number INTEGER",
+      "started INTEGER",
+      "runner TEXT",
+      "report TEXT",
+      "expires INTEGER",
+    ]) {
+      if (!columns.some((c) => c.name === field.split(" ")[0]))
+        db.exec("ALTER TABLE runs ADD COLUMN " + field);
+    }
+    db.exec(`CREATE TABLE IF NOT EXISTS agents(name TEXT PRIMARY KEY, os TEXT, seen INTEGER);
+    CREATE UNIQUE INDEX IF NOT EXISTS run_number ON runs(number);
+    CREATE TRIGGER IF NOT EXISTS number_job AFTER INSERT ON runs BEGIN
+      UPDATE runs SET number=max(COALESCE((SELECT max(number) FROM runs),1000)+1,
+          NEW.created_at) WHERE id=NEW.id;
+    END;`);
+    const legacy = db
+      .prepare(
+        "SELECT id,created_at FROM runs WHERE number IS NULL ORDER BY created_at,rowid",
+      )
+      .all();
+    for (const row of legacy)
+      db.prepare(
+        "UPDATE runs SET number=max(COALESCE((SELECT max(number) FROM runs),1000)+1,created_at) WHERE id=?",
+      ).run(row.id);
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    db.close();
+    throw e;
+  }
   return db;
 }
 
-export function expire(db: DatabaseSync, now = Date.now(), retention = retentionMs) {
+export function expire(
+  db: DatabaseSync,
+  now = Date.now(),
+  retention = retentionMs,
+) {
   db.prepare("DELETE FROM runs WHERE created_at <= ?").run(now - retention);
+  db.prepare("DELETE FROM agents WHERE seen<=?").run(now - retention);
+  db.prepare(
+    "UPDATE runs SET report='Unavailable' WHERE report='Generating' AND updated_at<=?",
+  ).run(now - 300000);
   // Do not automatically replay tests with possible side effects.
-  db.prepare(`UPDATE runs SET status='INTERRUPTED', lease=NULL, updated_at=?
+  db.prepare(
+    `UPDATE runs SET status='INTERRUPTED', lease=NULL, updated_at=?
     WHERE (status='RUNNING' AND updated_at <= ?)
-       OR (status='QUEUED' AND created_at <= ?)`).run(now, now - 120000, now - 3600000);
+       OR (status='QUEUED' AND created_at <= ?)`,
+  ).run(now, now - 120000, now - 3600000);
 }
 
-export function enqueue(db: DatabaseSync, id: string, request: ExecutionRequest) {
+export function enqueue(
+  db: DatabaseSync,
+  id: string,
+  request: ExecutionRequest,
+) {
   const now = Date.now();
-  return db.prepare(`INSERT INTO runs(id, request, created_at, updated_at)
-    VALUES (?,?,?,?) ON CONFLICT DO NOTHING RETURNING id, status`)
+  return db
+    .prepare(
+      `INSERT INTO runs(id, request, created_at, updated_at)
+    VALUES (?,?,?,?) ON CONFLICT DO NOTHING RETURNING id, status`,
+    )
     .get(id, JSON.stringify(request), now, now);
 }
 
-export function claim(db: DatabaseSync) {
-  const job = db.prepare(`UPDATE runs SET status='RUNNING', lease=?, updated_at=?
+export function claim(db: DatabaseSync, name: string | null = null) {
+  const job = db
+    .prepare(
+      `UPDATE runs SET status='RUNNING', lease=?, updated_at=?, started=?, runner=?
     WHERE id = (SELECT id FROM runs WHERE status='QUEUED' ORDER BY created_at, rowid LIMIT 1)
-    RETURNING id, request, lease`).get(crypto.randomUUID(), Date.now());
+    RETURNING id, request, lease`,
+    )
+    .get(crypto.randomUUID(), Date.now(), Date.now(), name);
   return job ? { ...job, request: JSON.parse(String(job.request)) } : null;
 }
 
-export function history(db: DatabaseSync) {
-  return db.prepare(`SELECT id,request,status,created_at,updated_at,duration_ms,tests
-    FROM runs ORDER BY created_at DESC, rowid DESC LIMIT 30`).all().map(row => ({
-      ...row, request: JSON.parse(String(row.request)), tests: JSON.parse(String(row.tests))
+export function history(
+  db: DatabaseSync,
+  before = Number.MAX_SAFE_INTEGER,
+  limit = -1,
+) {
+  return db
+    .prepare(
+      `SELECT number,runner,started,report,expires,id,request,status,created_at,updated_at,duration_ms,tests
+    FROM runs WHERE number < ? ORDER BY number DESC LIMIT ?`,
+    )
+    .all(before, limit)
+    .map((row) => ({
+      ...row,
+      number: Number(row.number),
+      request: JSON.parse(String(row.request)),
+      tests: JSON.parse(String(row.tests)),
     }));
 }
 
 export function validId(id: unknown): id is string {
-  return typeof id === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id);
+  return (
+    typeof id === "string" &&
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)
+  );
 }
 
 export function parseUpdate(body: Record<string, unknown>) {
   const { id, lease, durationMs, tests, status } = body;
-  if (!validId(id) || !validId(lease) ||
-      typeof durationMs !== "number" || !Number.isSafeInteger(durationMs) || durationMs < 0 ||
-      typeof status !== "string" || !["RUNNING", "PASSED", "FAILED"].includes(status) ||
-      !Array.isArray(tests) || tests.length > 200) throw new Error("Invalid update");
+  if (
+    !validId(id) ||
+    !validId(lease) ||
+    typeof durationMs !== "number" ||
+    !Number.isSafeInteger(durationMs) ||
+    durationMs < 0 ||
+    typeof status !== "string" ||
+    !["RUNNING", "PASSED", "FAILED"].includes(status) ||
+    !Array.isArray(tests) ||
+    tests.length > 2000 ||
+    Buffer.byteLength(JSON.stringify(tests)) > 3000000
+  )
+    throw new Error("Invalid update");
 
-  const report = tests.map(({ title, projectName, status, durationMs, retry }) => {
-    if (typeof title !== "string" || title.length > 500 ||
-        typeof projectName !== "string" || projectName.length > 60 ||
-        !["PASSED", "FAILED", "SKIPPED", "TIMEDOUT", "INTERRUPTED"].includes(status) ||
-        !Number.isSafeInteger(durationMs) || durationMs < 0 || !Number.isSafeInteger(retry) || retry < 0) {
-      throw new Error("Invalid test result");
-    }
-    return { title, projectName, status, durationMs, retry };
-  });
+  const report = tests.map(
+    ({
+      title,
+      projectName,
+      status,
+      durationMs,
+      retry,
+      testId,
+      failureCategory,
+      flaky,
+    }) => {
+      if (
+        typeof title !== "string" ||
+        title.length > 500 ||
+        typeof projectName !== "string" ||
+        projectName.length > 60 ||
+        !["PASSED", "FAILED", "SKIPPED", "TIMEDOUT", "INTERRUPTED"].includes(
+          status,
+        ) ||
+        !Number.isSafeInteger(durationMs) ||
+        durationMs < 0 ||
+        !Number.isSafeInteger(retry) ||
+        retry < 0
+      ) {
+        throw new Error("Invalid test result");
+      }
+      return {
+        title,
+        projectName,
+        status,
+        durationMs,
+        retry,
+        testId: typeof testId === "string" ? testId.slice(0, 150) : undefined,
+        failureCategory:
+          typeof failureCategory === "string" &&
+          /^[A-Z_]{1,40}$/.test(failureCategory)
+            ? failureCategory
+            : undefined,
+        flaky: typeof flaky === "boolean" ? flaky : undefined,
+      };
+    },
+  );
   if (status === "PASSED" && !report.length) throw new Error("Missing results");
-  return { id, lease, durationMs, status, report };
+  return {
+    id,
+    lease,
+    durationMs,
+    status,
+    report,
+    generating: body.generating === true,
+  };
 }
 
-export function update(db: DatabaseSync, input: ReturnType<typeof parseUpdate>) {
+export function update(
+  db: DatabaseSync,
+  input: ReturnType<typeof parseUpdate>,
+) {
   const { id, lease, durationMs, status, report } = input;
   const now = Date.now();
-  return db.prepare(`UPDATE runs SET status=?, tests=?, duration_ms=?, updated_at=?
+  return db
+    .prepare(
+      `UPDATE runs SET status=?, report=?, tests=?, duration_ms=?, updated_at=?
     WHERE id=? AND lease=? AND status='RUNNING' AND updated_at > ?
-    RETURNING id, status`).get(status, JSON.stringify(report), durationMs, now, id, lease, now - 120000);
+    RETURNING id, status`,
+    )
+    .get(
+      status,
+      status === "RUNNING"
+        ? null
+        : input.generating
+          ? "Generating"
+          : "Unavailable",
+      JSON.stringify(report),
+      durationMs,
+      now,
+      id,
+      lease,
+      now - 120000,
+    );
+}
+
+export function ping(db: DatabaseSync, name: string, os: string) {
+  db.prepare(
+    "INSERT INTO agents VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET seen=excluded.seen,os=excluded.os",
+  ).run(name, os, Date.now());
+}
+export function agents(db: DatabaseSync) {
+  return db.prepare("SELECT * FROM agents ORDER BY seen DESC").all();
+}
+export function reportJob(db: DatabaseSync, id: string, lease: string) {
+  return db
+    .prepare(
+      "SELECT created_at FROM runs WHERE id=? AND lease=? AND report='Generating' AND status IN ('PASSED','FAILED')",
+    )
+    .get(id, lease);
+}
+export function finishReport(
+  db: DatabaseSync,
+  id: string,
+  lease: string,
+  expires: number | null,
+) {
+  return db
+    .prepare(
+      "UPDATE runs SET report=?,expires=?,lease=NULL WHERE id=? AND lease=? AND report='Generating' RETURNING id",
+    )
+    .get(expires ? "Available" : "Unavailable", expires, id, lease);
+}
+
+export function historyPage(db: DatabaseSync, before: number) {
+  const rows = history(db, before, 101);
+  let size = 0;
+  const runs = [];
+  for (const row of rows) {
+    const tests = row.tests as { status: string }[];
+    const summary = {
+      ...row,
+      tests: tests.filter((t) => !["PASSED", "SKIPPED"].includes(t.status)),
+      counts: {
+        total: tests.length,
+        passed: tests.filter((t) => t.status === "PASSED").length,
+        skipped: tests.filter((t) => t.status === "SKIPPED").length,
+      },
+    };
+    size += Buffer.byteLength(JSON.stringify(summary));
+    if (runs.length && (runs.length === 100 || size > 3500000)) break;
+    runs.push(summary);
+  }
+  return {
+    runs,
+    next: runs.length < rows.length ? Number(runs.at(-1)?.number) : null,
+  };
 }

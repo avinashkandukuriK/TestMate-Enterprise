@@ -142,21 +142,29 @@ export function Fields({
             ))}
           </select>
         </label>
-        <label>
-          Project
-          <select
-            value={v.project}
-            onChange={(e) =>
-              set(setProject(v, e.target.value as BrowserProject))
-            }
-          >
-            {browserProjects.map((key) => (
-              <option key={key} value={key}>
-                {projects[key]}
-              </option>
-            ))}
-          </select>
-        </label>
+        {v.grep !== "@api" && (
+          <label>
+            Project
+            <select
+              value={v.project}
+              onChange={(e) =>
+                set(setProject(v, e.target.value as BrowserProject))
+              }
+            >
+              {browserProjects
+                .filter(
+                  (key) =>
+                    key !== "api" ||
+                    ["@negative", "@smoke", "@regression"].includes(v.grep),
+                )
+                .map((key) => (
+                  <option key={key} value={key}>
+                    {projects[key]}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
       </div>
       <div className="pair">
         <label>

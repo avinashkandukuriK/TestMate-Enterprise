@@ -3,7 +3,7 @@ import {
   History,
   Layers3,
   Server,
-  FolderOpen,
+  Monitor,
   Settings2,
 } from "lucide-react";
 import {
@@ -19,7 +19,7 @@ export const navigation = [
   { label: "Executions", href: "/executions", icon: History },
   { label: "Test Suites", href: "/test-suites", icon: Layers3 },
   { label: "Environments", href: "/environments", icon: Server },
-  { label: "Artifacts", href: "/artifacts", icon: FolderOpen },
+  { label: "Runners", href: "/runners", icon: Monitor },
   { label: "Settings", href: "/settings", icon: Settings2 },
 ];
 
