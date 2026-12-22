@@ -74,7 +74,7 @@ export default function Home() {
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[360px_1fr]">
         <aside className="space-y-6">
-          <Panel title="Runner Request" description="Select a suite and browser for this run.">
+          <Panel title="Runner Request" description="Choose a browser or api for browser-free tests.">
             <fieldset
               disabled={submitting}
               onChange={() => {
@@ -108,10 +108,15 @@ export default function Home() {
                 </label>
 
                 <label className="block">
-                  <FieldLabel>Browser Project</FieldLabel>
+                  <FieldLabel>Test project</FieldLabel>
                   <select
                     value={project}
-                    onChange={(event) => setProject(event.target.value as BrowserProject)}
+                    onChange={(event) => {
+                      const next = event.target.value as BrowserProject;
+                      setProject(next);
+                      if (next === "api") setGrep("@api");
+                      else if (grep === "@api") setGrep("@reference");
+                    }}
                     className="mt-1 h-10 w-full rounded-md border border-[var(--line)] bg-white px-3 text-sm outline-none ring-[#2f7477]/20 transition focus:border-[var(--teal)] focus:ring-4"
                   >
                     {browserProjects.map((item) => (
@@ -126,7 +131,10 @@ export default function Home() {
                 <input
                   list="remote-tags"
                   value={grep}
-                  onChange={(event) => setGrep(event.target.value)}
+                  onChange={(event) => {
+                    setGrep(event.target.value);
+                    if (event.target.value === "@api") setProject("api");
+                  }}
                   className="mt-1 h-10 w-full rounded-md border border-[var(--line)] bg-white px-3 font-mono text-sm outline-none ring-[#2f7477]/20 transition focus:border-[var(--teal)] focus:ring-4"
                 />
               </label>
@@ -148,6 +156,7 @@ export default function Home() {
                 <span>Headless Browser</span>
                 <input
                   type="checkbox"
+                  disabled={project === "api"}
                   checked={headless}
                   onChange={(event) => setHeadless(event.target.checked)}
                   className="size-4 accent-[var(--teal)]"

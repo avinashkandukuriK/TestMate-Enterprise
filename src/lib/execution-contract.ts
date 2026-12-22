@@ -1,6 +1,6 @@
-﻿export const remoteTags = ["@reference", "@smoke", "@negative", "@web"];
-export const environments = ["qa", "uat", "stage", "prod"] as const;
-export const browserProjects = ["all", "chromium", "firefox", "webkit", "mobile-chrome"] as const;
+﻿export const remoteTags = ["@reference", "@smoke", "@negative", "@web", "@ui", "@api", "@regression"];
+export const environments = ["qa", "dev", "stage"] as const;
+export const browserProjects = ["all", "chromium", "firefox", "webkit", "mobile-chrome", "api"] as const;
 
 export type TestEnvironment = (typeof environments)[number];
 export type BrowserProject = (typeof browserProjects)[number];
@@ -87,7 +87,7 @@ function parseEnvironment(value: unknown): TestEnvironment {
   const environment = parseString(value, "environment");
 
   if (!environments.includes(environment as TestEnvironment)) {
-    throw new Error("environment must be one of qa, uat, stage, prod");
+    throw new Error("environment must be one of qa, dev, stage");
   }
 
   return environment as TestEnvironment;
@@ -97,7 +97,7 @@ function parseProject(value: unknown): BrowserProject {
   const project = parseString(value, "project");
 
   if (!browserProjects.includes(project as BrowserProject)) {
-    throw new Error("project must be one of all, chromium, firefox, webkit, mobile-chrome");
+    throw new Error("project must be one of all, chromium, firefox, webkit, mobile-chrome, api");
   }
 
   return project as BrowserProject;
@@ -131,7 +131,14 @@ export function parseExecutionRequest(body: unknown): ExecutionRequest {
     throw new Error("Use letters, numbers, dots, underscores or hyphens for the execution ID.");
   }
 
+  const project = parseProject(body.project);
   const grep = parseString(body.grep, "grep");
+  if (grep === "@api" && project !== "api" && project !== "all") {
+    throw new Error("Select the API project for @api tests.");
+  }
+  if (project === "api" && ["@web", "@ui", "@reference"].includes(grep)) {
+    throw new Error("Select a browser for UI tests.");
+  }
   if (/[\r\n\0'‘’‚‛]/u.test(grep)) {
     throw new Error("Use a single-line filter without single quotes.");
   }
@@ -144,7 +151,7 @@ export function parseExecutionRequest(body: unknown): ExecutionRequest {
   return {
     executionId,
     environment: parseEnvironment(body.environment),
-    project: parseProject(body.project),
+    project,
     grep,
     workers: parseWorkers(body.workers),
     headless: parseHeadless(body.headless),

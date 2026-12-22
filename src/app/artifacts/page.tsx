@@ -8,7 +8,7 @@ export default function ArtifactsPage() {
       <PageHeader
         eyebrow="Reports"
         title="Artifacts"
-        description="The portal reads framework output first: JSONL events for live state, JSON results for summaries, and Playwright report folders for debugging."
+        description="Queued reports stay on the runner. Replace artifacts/ with the run folder from execution history. Standalone reports use the reports directory."
       />
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_360px]">

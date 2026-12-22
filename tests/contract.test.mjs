@@ -28,3 +28,10 @@ for (const changes of [
     assert.equal(previewCommand(input).command, "");
   });
 }
+
+test("API jobs use the dedicated project", () => {
+  const api = { ...request, project: "api", grep: "@api" };
+  assert.ok(previewCommand(api).command.includes("--project=api"));
+  assert.throws(() => parseExecutionRequest({ ...api, project: "chromium" }));
+  assert.throws(() => parseExecutionRequest({ ...api, grep: "@ui" }));
+});

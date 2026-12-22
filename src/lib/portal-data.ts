@@ -26,6 +26,8 @@ export const navigation: NavigationItem[] = [
 ];
 
 export const artifactChannels = [
+  { label: "Allure results", path: "artifacts/allure-results", source: "Allure Playwright", status: "ready" },
+  { label: "JUnit XML", path: "artifacts/junit/results.xml", source: "Playwright JUnit", status: "ready" },
   {
     label: "Realtime Events",
     path: "artifacts/realtime/events.jsonl",
@@ -82,17 +84,17 @@ export const testSuites = [
     tag: "@smoke",
     name: "Smoke Validation",
     scope: "Fast confidence checks",
-    cases: 3,
+    cases: 2,
     defaultProject: "chromium",
     status: "active",
   },
   {
-    tag: "@portal",
-    name: "Portal Contract",
-    scope: "Reporter and runner contract",
-    cases: 0,
-    defaultProject: "chromium",
-    status: "planned",
+    tag: "@api",
+    name: "Portal API",
+    scope: "Request validation without queueing jobs",
+    cases: 5,
+    defaultProject: "api",
+    status: "active",
   },
 ];
 
@@ -105,9 +107,9 @@ export const environmentRows = [
     status: "ready",
   },
   {
-    name: "uat",
+    name: "dev",
     appUrl: "not configured",
-    purpose: "future client validation",
+    purpose: "local development",
     secrets: "pending",
     status: "planned",
   },
@@ -115,13 +117,6 @@ export const environmentRows = [
     name: "stage",
     appUrl: "not configured",
     purpose: "pre-production checks",
-    secrets: "pending",
-    status: "planned",
-  },
-  {
-    name: "prod",
-    appUrl: "not configured",
-    purpose: "read-only monitoring",
     secrets: "pending",
     status: "planned",
   },
