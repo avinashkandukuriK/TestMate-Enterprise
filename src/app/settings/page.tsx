@@ -1,28 +1,105 @@
-import { PageHeader, Panel } from "@/components/ui";
-import { settingsRows } from "@/lib/portal-data";
+"use client";
+import { useState } from "react";
+import { KeyRound, SlidersHorizontal } from "lucide-react";
+import { initial } from "@/lib/portal-data";
+import { Heading, Fields } from "@/components/ui";
+import { usePortal } from "@/components/portal-shell";
 
-export default function SettingsPage() {
+function Defaults({
+  message,
+  setMessage,
+}: {
+  message: string;
+  setMessage: (message: string) => void;
+}) {
+  const { defaults, save } = usePortal();
+  const [values, setValues] = useState(defaults);
+
+  function commit(next: typeof values) {
+    try {
+      save(next);
+      setValues(next);
+      setMessage("Defaults saved on this browser.");
+    } catch {
+      setMessage(
+        "Browser storage unavailable. Allow site storage to save defaults.",
+      );
+    }
+  }
   return (
-    <div>
-      <PageHeader
-        eyebrow="Control Plane"
-        title="Settings"
-        description="These settings document the current operating contract between the Vercel portal and the Playwright framework runner."
-      />
-
-      <Panel title="Runtime Contract" description="Configuration shown here is intentionally explicit so backend work can build from it.">
-        <div className="divide-y divide-[var(--line-soft)]">
-          {settingsRows.map((item) => (
-            <div key={item.label} className="grid grid-cols-1 gap-2 px-4 py-4 md:grid-cols-[220px_1fr]">
-              <div>
-                <div className="text-sm font-semibold">{item.label}</div>
-                <div className="mt-1 font-mono text-xs text-[var(--teal)]">{item.value}</div>
-              </div>
-              <p className="text-sm leading-6 text-[var(--muted)]">{item.detail}</p>
-            </div>
-          ))}
+    <section className="panel">
+      <div className="panel-title">
+        <h2>
+          <SlidersHorizontal />
+          Run defaults
+        </h2>
+      </div>
+      <form
+        className="pad stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          commit(values);
+        }}
+      >
+        <Fields
+          value={values}
+          onChange={(v) => {
+            setValues(v);
+            setMessage("");
+          }}
+        />
+        <div className="actions">
+          <button className="primary">Save defaults</button>
+          <button
+            className="secondary"
+            type="button"
+            onClick={() => commit(initial)}
+          >
+            Restore defaults
+          </button>
         </div>
-      </Panel>
-    </div>
+        {message && <p role="status">{message}</p>}
+      </form>
+    </section>
+  );
+}
+
+export default function Settings() {
+  const [message, setMessage] = useState("");
+  const { connected, open, disconnect, defaults, sending } = usePortal();
+  return (
+    <>
+      <Heading
+        title="Settings"
+        description="Saving defaults updates the dashboard on this browser. Existing runs are unchanged."
+      />
+      <div className="dashboard">
+        <Defaults
+          message={message}
+          setMessage={setMessage}
+          key={JSON.stringify(defaults)}
+        />
+        <section className="panel pad stack">
+          <h2>
+            <KeyRound />
+            Operator access
+          </h2>
+          <p>
+            {connected
+              ? "Connected for this session. Disconnecting clears the token and history from this page."
+              : "Connect to submit tests and view execution history. Your operator token is never saved in browser storage."}
+          </p>
+          <div>
+            <button
+              className="secondary"
+              disabled={sending}
+              onClick={connected ? disconnect : open}
+            >
+              {connected ? "Disconnect operator" : "Connect with token"}
+            </button>
+          </div>
+        </section>
+      </div>
+    </>
   );
 }

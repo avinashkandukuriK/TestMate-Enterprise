@@ -1,15 +1,13 @@
-"use client";
-
-import { PageHeader } from "@/components/ui";
-import { RunHistory, useOperator } from "@/components/run-history";
-
-export default function ExecutionsPage() {
-  const operator = useOperator();
+import { Heading } from "@/components/ui";
+import { RunHistory } from "@/components/run-history";
+export default function Executions() {
   return (
-    <div>
-      <PageHeader eyebrow="Runs" title="Executions"
-        description="Connect with an operator token to review queued, running and completed tests." />
-      <RunHistory operator={operator} />
-    </div>
+    <>
+      <Heading
+        title="Executions"
+        description="Review the latest 30 runs from the past 10 days."
+      />
+      <RunHistory />
+    </>
   );
 }

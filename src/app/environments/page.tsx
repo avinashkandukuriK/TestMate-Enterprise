@@ -1,41 +1,54 @@
-import { PageHeader, Panel, StatusBadge } from "@/components/ui";
-import { environmentRows } from "@/lib/portal-data";
+"use client";
+import { ArrowRight, Server } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Heading } from "@/components/ui";
+import { usePortal } from "@/components/portal-shell";
+import { profiles } from "@/lib/portal-data";
+import { environments } from "@/lib/execution-contract";
 
-export default function EnvironmentsPage() {
+export default function Environments() {
+  const { prepare, draft, defaults } = usePortal();
+  const router = useRouter();
   return (
-    <div>
-      <PageHeader
-        eyebrow="Configuration"
+    <>
+      <Heading
         title="Environments"
-        description="Environment names are validated by the portal API before a runner command is created. SauceDemo QA remains the public default."
+        description="Choose a runner profile for your next test. The runner reads URLs and credentials from its own machine."
       />
-
-      <Panel title="Environment Matrix" description="URLs and secrets should be moved behind backend configuration as the portal matures.">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[780px] border-collapse text-left text-sm">
-            <thead className="bg-[var(--surface)] text-xs uppercase tracking-wide text-[var(--muted)]">
-              <tr>
-                <th className="px-4 py-3 font-semibold">Name</th>
-                <th className="px-4 py-3 font-semibold">App URL</th>
-                <th className="px-4 py-3 font-semibold">Purpose</th>
-                <th className="px-4 py-3 font-semibold">Secrets</th>
-                <th className="px-4 py-3 font-semibold">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {environmentRows.map((env) => (
-                <tr key={env.name} className="border-t border-[var(--line-soft)]">
-                  <td className="px-4 py-3 font-mono text-xs">{env.name}</td>
-                  <td className="px-4 py-3">{env.appUrl}</td>
-                  <td className="px-4 py-3">{env.purpose}</td>
-                  <td className="px-4 py-3">{env.secrets}</td>
-                  <td className="px-4 py-3"><StatusBadge value={env.status} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Panel>
-    </div>
+      <div className="cards">
+        {environments.map((env) => (
+          <section className="panel card" key={env}>
+            <div className="row">
+              <span className="tile">
+                <Server />
+              </span>
+              {env === defaults.environment && (
+                <span className="badge PASSED">Default</span>
+              )}
+            </div>
+            <h2>
+              {env.toUpperCase()} · {profiles[env]}
+            </h2>
+            <p>
+              <code>environments/.env.{env}</code>
+            </p>
+            <button
+              className="link"
+              onClick={() => {
+                prepare({ ...draft, environment: env });
+                router.push("/");
+              }}
+            >
+              Use {env.toUpperCase()} <ArrowRight />
+            </button>
+          </section>
+        ))}
+      </div>
+      <p className="hint note">
+        Check the target URL on the runner before starting tests. If a profile
+        file is missing, the framework uses its existing environment variables
+        or demo defaults.
+      </p>
+    </>
   );
 }

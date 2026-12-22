@@ -1,153 +1,152 @@
 import {
-  Boxes,
-  FileJson,
   Gauge,
   History,
   Layers3,
-  MonitorCog,
+  Server,
+  FolderOpen,
   Settings2,
-  ShieldCheck,
 } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import {
+  browserProjects,
+  environments,
+  remoteTags,
+  type ExecutionRequest,
+  type BrowserProject,
+} from "./execution-contract";
 
-export interface NavigationItem {
-  label: string;
-  href: string;
-  icon: LucideIcon;
-}
-
-export const navigation: NavigationItem[] = [
+export const navigation = [
   { label: "Dashboard", href: "/", icon: Gauge },
   { label: "Executions", href: "/executions", icon: History },
   { label: "Test Suites", href: "/test-suites", icon: Layers3 },
-  { label: "Environments", href: "/environments", icon: MonitorCog },
-  { label: "Artifacts", href: "/artifacts", icon: FileJson },
+  { label: "Environments", href: "/environments", icon: Server },
+  { label: "Artifacts", href: "/artifacts", icon: FolderOpen },
   { label: "Settings", href: "/settings", icon: Settings2 },
 ];
 
-export const artifactChannels = [
-  { label: "Allure results", path: "artifacts/allure-results", source: "Allure Playwright", status: "ready" },
-  { label: "JUnit XML", path: "artifacts/junit/results.xml", source: "Playwright JUnit", status: "ready" },
-  {
-    label: "Realtime Events",
-    path: "artifacts/realtime/events.jsonl",
-    source: "portal reporter",
-    status: "ready",
-  },
-  {
-    label: "JSON Results",
-    path: "artifacts/results/results.json",
-    source: "Playwright JSON reporter",
-    status: "ready",
-  },
-  {
-    label: "HTML Report",
-    path: "artifacts/playwright-report",
-    source: "Playwright HTML reporter",
-    status: "ready",
-  },
-  {
-    label: "Trace Output",
-    path: "artifacts/test-results",
-    source: "traces, screenshots, videos",
-    status: "ready",
-  },
-];
-
-export const reportInputs = [
-  { label: "Execution Runs", source: "events.jsonl", status: "ready" },
-  { label: "Failure Categories", source: "events.jsonl", status: "ready" },
-  { label: "Browser Matrix", source: "results.json", status: "ready" },
-  { label: "Pass Rate Trend", source: "results history", status: "planned" },
-  { label: "Duration Trend", source: "results history", status: "planned" },
-  { label: "Flaky Candidates", source: "multi-run history", status: "planned" },
-];
-
-export const failureCategories = [
-  "TEST_FAILURE",
-  "CONFIGURATION_FAILURE",
-  "ENVIRONMENT_FAILURE",
-  "INFRASTRUCTURE_FAILURE",
-  "UNKNOWN_FAILURE",
-];
-
-export const testSuites = [
-  {
-    tag: "@reference",
-    name: "SauceDemo Reference",
-    scope: "Public template baseline",
-    cases: 12,
-    defaultProject: "all projects",
-    status: "active",
-  },
-  {
-    tag: "@smoke",
-    name: "Smoke Validation",
-    scope: "Fast confidence checks",
-    cases: 2,
-    defaultProject: "chromium",
-    status: "active",
-  },
-  {
-    tag: "@api",
-    name: "Portal API",
-    scope: "Request validation without queueing jobs",
-    cases: 5,
-    defaultProject: "api",
-    status: "active",
-  },
-];
-
-export const environmentRows = [
-  {
-    name: "qa",
-    appUrl: "https://www.saucedemo.com/",
-    purpose: "default public reference app",
-    secrets: "none required",
-    status: "ready",
-  },
-  {
-    name: "dev",
-    appUrl: "not configured",
-    purpose: "local development",
-    secrets: "pending",
-    status: "planned",
-  },
-  {
-    name: "stage",
-    appUrl: "not configured",
-    purpose: "pre-production checks",
-    secrets: "pending",
-    status: "planned",
-  },
-];
-
-export const settingsRows = [
-  {
-    label: "Framework path",
-    value: "Root of the playwright checkout",
-    detail: "Runner commands execute from this working directory.",
-  },
-  {
-    label: "Execution API",
-    value: "POST /api/executions",
-    detail: "Manual preview. Remote runs use the authenticated /api/runs endpoints.",
-  },
-  {
-    label: "Deployment mode",
-    value: "Vercel",
-    detail: "Build the Next.js app from the repository root.",
-  },
-  {
-    label: "Remote execution",
-    value: "worker required",
-    detail: "Start npm run agent from the Playwright checkout. History is kept for up to 10 days.",
-  },
-];
-
-export const summaryCards: Array<{ label: string; value: string; icon: LucideIcon; tone: "green" | "blue" | "amber" | "slate" }> = [
-  { label: "Execution API", value: "queue", icon: ShieldCheck, tone: "green" },
-  { label: "Default Project", value: "chromium", icon: MonitorCog, tone: "blue" },
-  { label: "Reporter", value: "JSONL", icon: FileJson, tone: "amber" },
-  { label: "Framework", value: "agent", icon: Boxes, tone: "slate" },
-];
+export const projects: Record<BrowserProject, string> = {
+  chromium: "Chromium",
+  firefox: "Firefox",
+  webkit: "WebKit",
+  "mobile-chrome": "Mobile Chrome",
+  api: "API only",
+  all: "All matching projects",
+};
+export const profiles = {
+  qa: "Quality assurance",
+  dev: "Development",
+  stage: "Staging",
+};
+const catalog: Record<string, [string, string, BrowserProject]> = {
+  "@reference": [
+    "SauceDemo",
+    "Sign-in, locked accounts and checkout on the reference site.",
+    "chromium",
+  ],
+  "@smoke": [
+    "Smoke",
+    "Check essential sign-in, checkout and API staging paths.",
+    "chromium",
+  ],
+  "@negative": [
+    "Negative cases",
+    "Check blocked sign-ins, invalid inputs and network failures.",
+    "all",
+  ],
+  "@web": [
+    "Web reference",
+    "Exercise the SauceDemo browser scenarios.",
+    "chromium",
+  ],
+  "@ui": [
+    "User interface",
+    "Run browser scenarios including the local catalog.",
+    "chromium",
+  ],
+  "@api": [
+    "API contracts",
+    "Check catalog and portal requests without launching a browser.",
+    "api",
+  ],
+  "@regression": [
+    "Regression",
+    "Run all tagged UI, API and checkout scenarios.",
+    "all",
+  ],
+};
+export const suites = remoteTags.map((tag) => {
+  const [name, description, project] = catalog[tag];
+  return { tag, name, description, project };
+});
+export const initial: ExecutionRequest = {
+  executionId: "reference",
+  environment: "qa",
+  project: "chromium",
+  grep: "@reference",
+  headless: true,
+  workers: 2,
+};
+export function compatible(tag: string, project: BrowserProject) {
+  if (tag === "@api") return project === "api" || project === "all";
+  return (
+    project !== "api" || ["@regression", "@smoke", "@negative"].includes(tag)
+  );
+}
+export function setSuite(
+  request: ExecutionRequest,
+  tag: string,
+): ExecutionRequest {
+  return {
+    ...request,
+    grep: tag,
+    project:
+      tag === "@api"
+        ? "api"
+        : compatible(tag, request.project)
+          ? request.project
+          : "chromium",
+  };
+}
+export function setProject(
+  request: ExecutionRequest,
+  project: BrowserProject,
+): ExecutionRequest {
+  return {
+    ...request,
+    project,
+    grep: compatible(request.grep, project)
+      ? request.grep
+      : project === "api"
+        ? "@api"
+        : "@reference",
+  };
+}
+export const preferenceKey = "testmate.defaults.v1";
+export function loadDefaults(): ExecutionRequest {
+  try {
+    const data = JSON.parse(localStorage.getItem(preferenceKey) || "null");
+    if (
+      data &&
+      browserProjects.includes(data.project) &&
+      environments.includes(data.environment) &&
+      remoteTags.includes(data.grep) &&
+      compatible(data.grep, data.project) &&
+      Number.isInteger(data.workers) &&
+      data.workers >= 1 &&
+      data.workers <= 8 &&
+      typeof data.headless === "boolean"
+    ) {
+      const { environment, project, grep, workers, headless } = data;
+      return {
+        environment,
+        project,
+        grep,
+        workers,
+        headless,
+        executionId: grep.slice(1),
+      };
+    }
+  } catch {
+    /* Browser storage may be unavailable. */
+  }
+  return initial;
+}

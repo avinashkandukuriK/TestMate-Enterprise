@@ -1,89 +1,189 @@
-import { CheckCircle2, Clock3 } from "lucide-react";
-import type { ReactNode } from "react";
+"use client";
+import { useState, type ReactNode } from "react";
+import { Check, Copy, LockKeyhole, Monitor, ShieldCheck } from "lucide-react";
+import { usePortal } from "./portal-shell";
+import {
+  browserProjects,
+  environments,
+  type ExecutionRequest,
+  type BrowserProject,
+  type TestEnvironment,
+} from "@/lib/execution-contract";
+import { suites, projects, setSuite, setProject } from "@/lib/portal-data";
 
-type Tone = "green" | "blue" | "amber" | "slate";
-
-const tones: Record<Tone, string> = {
-  green: "bg-[#e7f5ee] text-[#166943]",
-  blue: "bg-[#e8f0ff] text-[#285aa7]",
-  amber: "bg-[#fff4dc] text-[#956111]",
-  slate: "bg-[#eef2f6] text-[#405064]",
-};
-
-export function PageHeader({
-  title,
-  eyebrow,
-  description,
-}: {
-  title: string;
-  eyebrow: string;
-  description: string;
-}) {
-  return (
-    <div className="mb-6 flex flex-col gap-2">
-      <div className="text-xs font-semibold uppercase tracking-wide text-[var(--teal)]">
-        {eyebrow}
-      </div>
-      <h2 className="text-2xl font-semibold tracking-normal text-[var(--ink)]">{title}</h2>
-      <p className="max-w-3xl text-sm leading-6 text-[var(--muted)]">{description}</p>
-    </div>
-  );
-}
-
-export function Panel({
+export function Heading({
   title,
   description,
   children,
 }: {
   title: string;
-  description?: string;
-  children: ReactNode;
+  description: string;
+  children?: ReactNode;
 }) {
   return (
-    <section className="rounded-lg border border-[var(--line)] bg-white shadow-sm">
-      <div className="border-b border-[var(--line-soft)] px-4 py-3">
-        <h3 className="text-base font-semibold">{title}</h3>
-        {description ? <p className="mt-1 text-sm text-[var(--muted)]">{description}</p> : null}
+    <div className="heading">
+      <div>
+        <h1>{title}</h1>
+        <p>{description}</p>
       </div>
       {children}
-    </section>
+    </div>
   );
 }
-
-export function MetricCard({
-  label,
-  value,
-  icon,
-  tone,
+export function CopyText({
+  text,
+  label = "Copy",
 }: {
-  label: string;
-  value: string;
-  icon: ReactNode;
-  tone: Tone;
+  text: string;
+  label?: string;
 }) {
+  const [copied, setCopied] = useState("");
+  const [failed, setFailed] = useState(false);
   return (
-    <div className="rounded-lg border border-[var(--line)] bg-white p-4 shadow-sm">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <div className="text-sm text-[var(--muted)]">{label}</div>
-          <div className="mt-1 text-xl font-semibold">{value}</div>
-        </div>
-        <div className={`flex size-9 items-center justify-center rounded-md ${tones[tone]}`}>{icon}</div>
-      </div>
+    <div className="snippet">
+      <code>{text}</code>
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(text);
+            setFailed(false);
+            setCopied(text);
+            setTimeout(() => setCopied(""), 1800);
+          } catch {
+            setFailed(true);
+          }
+        }}
+      >
+        {copied === text ? (
+          <>
+            <Check />
+            Copied
+          </>
+        ) : (
+          <>
+            <Copy />
+            Copy
+          </>
+        )}
+      </button>
+      {failed && (
+        <small role="alert">
+          Clipboard unavailable. Select the text to copy it manually.
+        </small>
+      )}
     </div>
   );
 }
 
-export function StatusBadge({ value }: { value: string }) {
-  const positive = ["Passed", "Finished", "ready", "active", "online"].includes(value);
+export function Connection({ description }: { description: string }) {
+  const { open, error } = usePortal();
   return (
-    <span className="inline-flex items-center gap-1 rounded-md bg-[var(--surface-strong)] px-2 py-1 text-xs font-medium text-[var(--ink)]">
-      {positive ? <CheckCircle2 size={13} className="text-[#166943]" /> : <Clock3 size={13} className="text-[#956111]" />}
-      {value}
-    </span>
+    <div className="empty">
+      <div className="diagram" aria-hidden="true">
+        <Monitor />
+        <i />
+        <span>
+          <LockKeyhole />
+        </span>
+        <i />
+        <ShieldCheck />
+      </div>
+      <h3>Connect to your workspace</h3>
+      <p>{description}</p>
+      {error && (
+        <p className="err" role="alert">
+          {error}
+        </p>
+      )}
+      <button className="primary" onClick={open}>
+        Connect with token
+      </button>
+    </div>
   );
 }
-
-export function FieldLabel({ children }: { children: ReactNode }) {
-  return <span className="text-xs font-medium uppercase tracking-wide text-[var(--muted)]">{children}</span>;
+export function Fields({
+  value: v,
+  onChange: set,
+}: {
+  value: ExecutionRequest;
+  onChange: (value: ExecutionRequest) => void;
+}) {
+  return (
+    <>
+      <label>
+        Test suite
+        <select
+          value={v.grep}
+          onChange={(e) => set(setSuite(v, e.target.value))}
+        >
+          {suites.map((s) => (
+            <option key={s.tag} value={s.tag}>
+              {s.name} ({s.tag})
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="pair">
+        <label>
+          Environment
+          <select
+            value={v.environment}
+            onChange={(e) =>
+              set({ ...v, environment: e.target.value as TestEnvironment })
+            }
+          >
+            {environments.map((key) => (
+              <option value={key} key={key}>
+                {key.toUpperCase()}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Project
+          <select
+            value={v.project}
+            onChange={(e) =>
+              set(setProject(v, e.target.value as BrowserProject))
+            }
+          >
+            {browserProjects.map((key) => (
+              <option key={key} value={key}>
+                {projects[key]}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="pair">
+        <label>
+          Parallel workers
+          <select
+            value={v.workers}
+            onChange={(e) => set({ ...v, workers: Number(e.target.value) })}
+          >
+            {Array.from({ length: 8 }, (_, i) => (
+              <option key={i}>{i + 1}</option>
+            ))}
+          </select>
+        </label>
+        {v.project === "api" || v.grep === "@api" ? (
+          <p className="hint">API tests run without a browser.</p>
+        ) : (
+          <label className="toggle">
+            Headless browser
+            <input
+              type="checkbox"
+              role="switch"
+              checked={v.headless}
+              onChange={(e) => set({ ...v, headless: e.target.checked })}
+            />
+          </label>
+        )}
+      </div>
+    </>
+  );
 }

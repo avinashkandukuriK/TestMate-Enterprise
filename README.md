@@ -7,9 +7,9 @@ The portal queues tests for the [Playwright agent](https://github.com/avinashkan
 1. Use Node 24 and npm ci. Create .env.local with separate random TESTMATE_OPERATOR_TOKEN and TESTMATE_RUNNER_TOKEN values of at least 32 characters each.
 2. Run npm run dev. The embedded SQLite database is .testmate/runs.sqlite.
 3. In the framework checkout, create .env.runner with the same runner token and TESTMATE_URL=http://127.0.0.1:3000. Start npm run agent.
-4. Open http://localhost:3000 and connect using the operator token. Select @smoke and Chromium or choose the api project for @api and click Run tests. Expand a run to see results and its local artifact path. Tokens are kept in page memory until you disconnect, navigate or reload.
+4. Open http://localhost:3000 and connect using the operator token. Select @smoke and Chromium or choose the api project for @api and click Run tests. Expand a run to see results and its local artifact path. Tokens are kept in page memory until you disconnect or reload. Navigation within the portal keeps the connection active. Run defaults are saved in this browser.
 
-For validation, run node --test tests/*.test.mjs and npm run check. The Next.js production build uses Google Fonts.
+For validation, run node --test tests/*.test.mjs and npm run check. For browser checks, install Chromium with npx playwright install chromium, run npm run build, then npm run test:ui. The suite runs against a temporary local queue and simulates runner updates.
 
 ## Hosted operation
 

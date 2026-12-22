@@ -1,63 +1,131 @@
-import { FileJson } from "lucide-react";
-import { PageHeader, Panel, StatusBadge } from "@/components/ui";
-import { artifactChannels, failureCategories, reportInputs } from "@/lib/portal-data";
+"use client";
+import { useState, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
+import { FolderOpen, Download } from "lucide-react";
+import { usePortal } from "@/components/portal-shell";
+import { Connection, CopyText, Heading } from "@/components/ui";
+import { Refresh } from "@/components/run-history";
 
-export default function ArtifactsPage() {
+function Reports() {
+  const { runs, connected, error } = usePortal();
+  const query = useSearchParams();
+  const [chosen, choose] = useState("");
+  const ready = runs.filter((r) => ["PASSED", "FAILED"].includes(r.status));
+  const requested = chosen || query.get("run");
+  const run = requested ? ready.find((r) => r.id === requested) : ready[0];
+  if (!connected)
+    return (
+      <section className="panel">
+        <Connection description="Connect to find your completed runs and download their summaries." />
+      </section>
+    );
   return (
-    <div>
-      <PageHeader
-        eyebrow="Reports"
-        title="Artifacts"
-        description="Queued reports stay on the runner. Replace artifacts/ with the run folder from execution history. Standalone reports use the reports directory."
-      />
-
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_360px]">
-        <Panel title="Artifact Channels" description="Paths produced by the current Playwright framework contract.">
-          <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-2">
-            {artifactChannels.map((item) => (
-              <article key={item.path} className="rounded-lg border border-[var(--line-soft)] p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <FileJson size={17} className="text-[var(--teal)]" />
-                    <h3 className="text-sm font-semibold">{item.label}</h3>
+    <section className="panel">
+      <div className="panel-title">
+        <h2>
+          <FolderOpen />
+          Completed runs
+        </h2>
+        <Refresh />
+      </div>
+      <div className="stack pad">
+        {error && (
+          <p role="alert" className="err">
+            {error}
+          </p>
+        )}
+        {!ready.length ? (
+          <p>Reports will appear here after a run finishes.</p>
+        ) : (
+          <>
+            <label>
+              Execution
+              <select
+                value={run?.id || ""}
+                onChange={(e) => choose(e.target.value)}
+              >
+                {!run && (
+                  <option value="" disabled>
+                    Choose an available execution
+                  </option>
+                )}
+                {ready.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.request.executionId} · {item.status} ·{" "}
+                    {new Date(item.created_at).toLocaleString()} ·{" "}
+                    {item.id.slice(0, 8)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {!run ? (
+              <p>This run is no longer in the available history.</p>
+            ) : (
+              <>
+                <div>
+                  <a
+                    className="secondary"
+                    download={run.id + ".json"}
+                    href={
+                      "data:application/json;charset=utf-8," +
+                      encodeURIComponent(JSON.stringify(run, null, 2))
+                    }
+                  >
+                    <Download />
+                    Download summary
+                  </a>
+                </div>
+                <h3>On the runner machine</h3>
+                <p>
+                  Run these commands from the framework folder. Reports, traces
+                  and video stay on that machine and may expire before the
+                  history entry.
+                </p>
+                {[
+                  ["Run folder", "artifacts/runs/" + run.id + "/"],
+                  [
+                    "Open Playwright HTML",
+                    "npx playwright show-report artifacts/runs/" +
+                      run.id +
+                      "/playwright-report",
+                  ],
+                  [
+                    "Generate Allure report",
+                    "npm run allure:generate -- " + run.id,
+                  ],
+                  [
+                    "Open generated Allure report",
+                    "npm run allure:open -- " + run.id,
+                  ],
+                  [
+                    "JUnit XML",
+                    "artifacts/runs/" + run.id + "/junit/results.xml",
+                  ],
+                ].map(([name, text]) => (
+                  <div className="report" key={name}>
+                    <strong>{name}</strong>
+                    <CopyText text={text} label={"Copy " + name} />
                   </div>
-                  <StatusBadge value={item.status} />
-                </div>
-                <div className="mt-3 rounded-md bg-[var(--surface)] px-3 py-2 font-mono text-xs text-[#3b4656]">
-                  {item.path}
-                </div>
-                <p className="mt-2 text-sm text-[var(--muted)]">{item.source}</p>
-              </article>
-            ))}
-          </div>
-        </Panel>
-
-        <Panel title="Failure Taxonomy" description="Reporter categories currently understood by the portal.">
-          <div className="space-y-2 p-4">
-            {failureCategories.map((item) => (
-              <div key={item} className="rounded-md border border-[var(--line-soft)] px-3 py-2 font-mono text-xs text-[#3b4656]">
-                {item}
-              </div>
-            ))}
-          </div>
-        </Panel>
+                ))}
+              </>
+            )}
+          </>
+        )}
       </div>
+    </section>
+  );
+}
 
-      <div className="mt-6">
-        <Panel title="Report Inputs" description="Useful dashboards should be backed by one of these artifact sources.">
-          <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-3">
-            {reportInputs.map((item) => (
-              <div key={item.label} className="rounded-md border border-[var(--line-soft)] px-3 py-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="text-sm font-semibold">{item.label}</div>
-                  <StatusBadge value={item.status} />
-                </div>
-                <div className="mt-1 font-mono text-xs text-[var(--muted)]">{item.source}</div>
-              </div>
-            ))}
-          </div>
-        </Panel>
-      </div>
-    </div>
+export default function Artifacts() {
+  return (
+    <>
+      <Heading
+        title="Artifacts"
+        description="Download test summaries and locate detailed reports for each run."
+      />
+      <Suspense fallback={<p>Loading reports...</p>}>
+        <Reports />
+      </Suspense>
+    </>
   );
 }

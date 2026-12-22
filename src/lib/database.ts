@@ -57,8 +57,9 @@ export async function withQueue<T>(action: Operation<T>): Promise<T> {
       }
     }
   }
-  mkdirSync(".testmate", { recursive: true, mode: 0o700 });
-  const db = openQueue(".testmate/runs.sqlite");
+  const directory = process.env.TESTMATE_LOCAL_DIR || ".testmate";
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const db = openQueue(join(directory,"runs.sqlite"));
   try {
     expire(db);
     return action(db);
