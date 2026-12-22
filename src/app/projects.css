@@ -1,0 +1,185 @@
+.switcher {
+  position: relative;
+  z-index: 15;
+}
+.switcher summary,
+.switchName,
+.switchList a,
+.projectGrid .primary,
+.toolbar .icon,
+.workspace .secondary,
+.workspace a.primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+.switcher summary {
+  cursor: pointer;
+  list-style: none;
+  color: var(--ink);
+  font-weight: 650;
+  max-width: 38vw;
+}
+.switcher summary::-webkit-details-marker {
+  display: none;
+}
+.switcher .switchName {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.switchName small {
+  display: block;
+  font-size: 12px;
+  color: var(--accent);
+  font-weight: 550;
+}
+.monogram {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--pale);
+  color: var(--accent);
+  padding: 7px 10px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.switcher .switchList {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 0;
+  width: min(375px, 90vw);
+  max-height: 70vh;
+  overflow: auto;
+  box-shadow: 0 10px 32px #10233824;
+}
+.switchList a {
+  padding: 6px;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.switchList a:hover {
+  background: var(--soft);
+}
+.switchList small {
+  margin-left: auto;
+}
+.switchList b {
+  flex: 1;
+}
+.projectGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 18px;
+}
+.projectGrid section,
+.accountView,
+.scopeNote,
+.workspace main p,
+.workspace main h2 {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.projectGrid section .row:last-child {
+  margin-top: auto;
+}
+.accountView {
+  max-width: 810px;
+  margin-inline: auto;
+}
+.scopeNote {
+  background: #e3f4f1;
+  color: #105f5a;
+  border: 1px solid #b8e0db;
+  padding: 14px 18px;
+  border-radius: 10px;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.workspace .tools > input[type="search"],
+.workspace .tools > select {
+  width: auto;
+  max-width: 100%;
+}
+.workspace .row {
+  flex-wrap: wrap;
+}
+.workspace .toolbar {
+  height: auto;
+  min-height: 68px;
+  z-index: 12;
+}
+.toolbar .icon {
+  justify-content: center;
+}
+.workspace .tools,
+.workspace .row > * {
+  min-width: 0;
+}
+.workspace .panel .tabs {
+  flex-wrap: wrap;
+}
+@media (max-width: 660px) {
+  .switcher summary {
+    max-width: 90vw;
+  }
+  .toolbar .session {
+    margin: 0;
+  }
+  .workspace .toolbar {
+    gap: 6px;
+    padding: 8px 4%;
+  }
+  .workspace .tools > input[type="search"] {
+    width: 100%;
+  }
+  .workspace aside.visible {
+    padding-top: 46px;
+  }
+  .workspace .toolbar .session {
+    width: 100%;
+  }
+  .switcher .switchList {
+    position: fixed;
+    left: 4vw;
+    top: 61px;
+  }
+  .workspace .tabs {
+    flex-wrap: wrap;
+  }
+}
+
+.switchList b:before {
+  content: none !important;
+}
+.workspace .switchList a {
+  display: flex;
+}
+.workspace .switcher summary:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.scopeNote {
+  overflow-wrap: anywhere;
+}
+.workspace .accountView details {
+  padding: 12px;
+}
+
+@media (max-width: 900px) {
+  .workspace .toolbar .collapseNav {
+    display: none;
+  }
+}
+.toolbar .switcher summary {
+  outline-offset: 3px;
+}
+.workspace .toolbar {
+  position: sticky;
+  top: 0;
+}
+.workspace .toolbar .switchList {
+  max-height: min(68vh, 550px);
+}

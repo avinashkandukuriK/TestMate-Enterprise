@@ -39,6 +39,8 @@ export type Profile = {
 };
 export type Case = { name: string; tags: string[]; projects: string[] };
 export type Config = {
+  scoped?: boolean;
+  rights?: import("./portfolio").Grant[];
   revision: number;
   paused: boolean;
   max: number;
@@ -88,7 +90,8 @@ export const kind = (tag: string) =>
       ? "UI"
       : "Combined";
 export const suiteAvailable = (c: Config, tag: string) =>
-  !c.disabled.includes(tagOf(tag));
+  !c.disabled.includes(tagOf(tag)) &&
+  (!c.scoped || c.inventory.some((t) => t.tags.includes(tag)));
 export function allowed(
   c: Config,
   env: TestEnvironment,
@@ -135,7 +138,8 @@ export function normalize(c: Config, v: ExecutionRequest) {
   };
 }
 export function blocked(c: Config, v: ExecutionRequest, role: Role) {
-  if (role === "Viewer") return "Viewers cannot submit executions.";
+  if (c.rights ? !c.rights.includes("run") : role === "Viewer")
+    return "Viewers cannot submit executions.";
   if (c.paused) return "New executions are paused.";
   if (!active(c.profiles[v.environment]))
     return "Environment disabled or under maintenance.";

@@ -47,6 +47,10 @@ export async function POST(
   let access;
   try {
     access = await authorize(request, machine);
+    if (access.preview && !["history", "report"].includes(action))
+      return reply({ error: "Preview is read-only." }, 403);
+    if (action === "report" && !access.allowed.includes("reports"))
+      return reply({ error: "Report access denied." }, 403);
     if (action === "settings" || action === "inventory") {
       const body = await request.json();
       if (!body || typeof body !== "object")
@@ -54,10 +58,10 @@ export async function POST(
       return reply(
         await modify(
           access.snapshot,
-          access.role,
           body,
           machine,
-          access.user?.legacySuiteAccess,
+          access.raw,
+          access.allowed,
         ),
       );
     }
@@ -66,17 +70,14 @@ export async function POST(
       ? reply({ error: e.message }, e.status)
       : reply({ error: "Workspace unavailable." }, 503);
   }
-  const {
-    role,
-    snapshot: { config },
-  } = access;
+  const { role, config, key } = access;
   const queue = <T>(
     fn: (db: ReturnType<typeof import("@/lib/queue").openQueue>) => T,
   ) =>
     withQueue((db) => {
       expire(db, Date.now(), config.days * 86400000);
       return fn(db);
-    });
+    }, key);
   if (action === "publish" || action === "report") {
     try {
       const { id, lease, html } = await request.json();
@@ -91,7 +92,7 @@ export async function POST(
         );
         if (!row || Number(row.expires) <= Date.now())
           return reply({ error: "Report expired or unavailable." }, 404);
-        const data = await readReport(id);
+        const data = await readReport(id, key);
         return data
           ? reply({ html: data })
           : reply({ error: "Report unavailable." }, 404);
@@ -100,7 +101,7 @@ export async function POST(
       const job = await queue((db) => reportJob(db, id, lease));
       if (!job) return reply({ error: "Invalid job" }, 409);
       const expires = html
-        ? await saveReport(id, Number(job.created_at), html, config.days)
+        ? await saveReport(id, Number(job.created_at), html, config.days, key)
         : null;
       const saved = await queue((db) => finishReport(db, id, lease, expires));
       return saved
@@ -172,6 +173,14 @@ export async function POST(
       }
       const reason = blocked(config, data, role);
       if (reason) return reply({ error: reason }, 403);
+      if (
+        key !== "main" &&
+        !config.inventory.some((t) => t.tags.includes(data.grep))
+      )
+        return reply(
+          { error: "Register the runner and sync this suite first." },
+          403,
+        );
       input = { id: body.id as string, data };
     }
   } catch {
@@ -205,7 +214,12 @@ export async function POST(
           agents: agents(db),
           ...(cursor === Number.MAX_SAFE_INTEGER ||
           (cursor === undefined && detail === undefined)
-            ? { workspace: visible(config, role), role }
+            ? {
+                workspace: visible(config, role),
+                role,
+                projectRole: access.name,
+                projectKey: key,
+              }
             : {}),
           now: Date.now(),
         });

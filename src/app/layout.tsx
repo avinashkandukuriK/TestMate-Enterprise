@@ -5,6 +5,7 @@ import { PortalShell } from "@/components/portal-shell";
 import "./globals.css";
 import "./workspace.css";
 import "./login.css";
+import "./projects.css";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",

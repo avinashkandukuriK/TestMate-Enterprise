@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/project-link";
 import { Layers, Server, Search, RefreshCw, Play } from "lucide-react";
 import { usePortal, type Run } from "./portal-shell";
 import { stats, Badge, Pages } from "./metrics";
@@ -8,7 +8,6 @@ import { Heading, Connection } from "./ui";
 import { profiles, suites, projects } from "@/lib/portal-data";
 import {
   active,
-  manages,
   kind,
   choices,
   limit,
@@ -33,16 +32,8 @@ function Last({ list }: { list: Run[] }) {
   );
 }
 export function Suites() {
-  const {
-    config,
-    role,
-    user,
-    runs,
-    connected,
-    launch,
-    workspaceDefaults,
-    date,
-  } = usePortal();
+  const { config, runs, connected, launch, workspaceDefaults, date } =
+    usePortal();
   const [query, search] = useState(""),
     [type, filter] = useState("All types"),
     [tab, select] = useState("All suites"),
@@ -58,7 +49,12 @@ export function Suites() {
       </>
     );
   const data = suites
-    .filter((s) => s.tag !== "@web")
+    .filter(
+      (s) =>
+        s.tag !== "@web" &&
+        (!config.scoped ||
+          config.inventory.some((t) => t.tags.includes(s.tag))),
+    )
     .map((s) => ({
       ...s,
       on: suiteAvailable(config, s.tag),
@@ -97,7 +93,7 @@ export function Suites() {
     });
   }
   function action(s: (typeof data)[number]) {
-    return role !== "Viewer" && s.on ? (
+    return config.rights?.includes("run") && s.on ? (
       <button
         className="secondary"
         disabled={config.paused}
@@ -126,7 +122,7 @@ export function Suites() {
           title="Test suites"
           description="Explore test coverage and configure a run."
         />
-        {manages(role, user.legacySuiteAccess) && (
+        {config.rights?.includes("suite") && (
           <button className="secondary" onClick={() => show("sync")}>
             <RefreshCw />
             Sync tests
@@ -181,6 +177,11 @@ export function Suites() {
             </button>
           ))}
         </div>
+        {!data.length && (
+          <p>
+            Connect a project runner and sync its inventory to see test suites.
+          </p>
+        )}
         <p role="status">{message}</p>
         <div className="scroll ws-table">
           <table>
@@ -231,7 +232,7 @@ export function Suites() {
                   </td>
                   <td data-label="Pass rate">{stats(s.list).rate}</td>
                   <td data-label="Enabled">
-                    {manages(role, user.legacySuiteAccess) ? (
+                    {config.rights?.includes("suite") ? (
                       <Toggle
                         name={s.name}
                         on={s.on}
@@ -295,7 +296,7 @@ export function Suites() {
           <small>
             {selected.tag} · {selected.type}
           </small>
-          {selected.on && role !== "Viewer" && action(selected)}
+          {selected.on && config.rights?.includes("run") && action(selected)}
           <h3>Test cases</h3>
           {config.synced ? (
             <>
@@ -509,11 +510,11 @@ function EnvironmentEditor({
   );
 }
 export function Environments() {
-  const { config, role, runs, connected, launch, defaults } = usePortal();
+  const { config, runs, connected, launch, defaults } = usePortal();
   const [view, open] = useState(""),
     [env, pick] = useState<TestEnvironment>("qa"),
     [message, set] = useState("");
-  const admin = role === "Team Admin" || role === "QA Lead";
+  const admin = config.rights?.includes("environment");
   function show(e: TestEnvironment, v: string) {
     pick(e);
     open(v);
@@ -607,7 +608,7 @@ export function Environments() {
                         Edit
                       </button>
                     )}
-                    {role !== "Viewer" && active(p) && (
+                    {config.rights?.includes("run") && active(p) && (
                       <button
                         disabled={config.paused}
                         className="primary"

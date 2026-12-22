@@ -13,7 +13,7 @@ export function ReportButtons({
   run: Run;
   small?: boolean;
 }) {
-  const { fetchReport, now } = usePortal();
+  const { fetchReport, now, config } = usePortal();
   const [message, set] = useState("");
   const status =
     run.expires && run.expires <= now
@@ -58,6 +58,8 @@ export function ReportButtons({
       set("Report unavailable. Refresh and try again.");
     }
   }
+  if (!config.rights?.includes("reports"))
+    return <small>Report access restricted</small>;
   return status !== "Available" ? (
     <small>Allure · {status}</small>
   ) : (

@@ -155,7 +155,7 @@ export function Fields({
         </label>
         {v.grep !== "@api" && (
           <label>
-            Project
+            Browser / API
             <select
               value={v.project}
               onChange={(e) =>

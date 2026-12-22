@@ -4,12 +4,19 @@ import { mkdir, readFile, writeFile, readdir, unlink } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { retentionMs } from "./queue";
 const day = 86400000;
-function directory() {
-  return join(process.env.TESTMATE_LOCAL_DIR || ".testmate", "reports");
+const prefix = (key: string) =>
+  key === "main" ? "reports" : "projects/" + key + "/reports";
+function directory(key: string) {
+  const base = process.env.TESTMATE_LOCAL_DIR || ".testmate";
+  return key === "main"
+    ? join(base, "reports")
+    : join(base, "projects", key, "reports");
 }
-export async function cleanupReports() {
-  const dir = directory();
-  for (const file of await readdir(dir).catch(() => [] as string[])) {
+export async function cleanupReports(key = "main") {
+  const dir = directory(key);
+  for (const file of await readdir(/* turbopackIgnore: true */ dir).catch(
+    () => [] as string[],
+  )) {
     if (
       /^\d+\.[a-f0-9-]+\.gz$/i.test(file) &&
       Number(file.split(".")[0]) <= Date.now()
@@ -22,6 +29,7 @@ export async function saveReport(
   created: number,
   html: string,
   retention = 10,
+  key = "main",
 ) {
   if (typeof html !== "string" || html.length > 4000000)
     throw Error("Report exceeds limit");
@@ -33,23 +41,23 @@ export async function saveReport(
   if (days < 1) throw Error("Expired");
   const expires = Math.min(created + retention * day, Date.now() + days * day);
   if (process.env.VERCEL) {
-    await put("testmate/reports/" + id + ".gz", data, {
+    await put("testmate/" + prefix(key) + "/" + id + ".gz", data, {
       access: "private",
       addRandomSuffix: false,
       ttlDays: days,
       contentType: "application/gzip",
     });
   } else {
-    await mkdir(directory(), { recursive: true });
-    await writeFile(join(directory(), expires + "." + id + ".gz"), data, {
+    await mkdir(directory(key), { recursive: true });
+    await writeFile(join(directory(key), expires + "." + id + ".gz"), data, {
       mode: 0o600,
     });
   }
   return expires;
 }
-export async function readReport(id: string) {
+export async function readReport(id: string, key = "main") {
   if (process.env.VERCEL) {
-    const result = await get("testmate/reports/" + id + ".gz", {
+    const result = await get("testmate/" + prefix(key) + "/" + id + ".gz", {
       access: "private",
       useCache: false,
     });
@@ -59,10 +67,12 @@ export async function readReport(id: string) {
         )
       : null;
   }
-  const file = (await readdir(directory())).find(
+  const file = (await readdir(/* turbopackIgnore: true */ directory(key))).find(
     (f) => f.endsWith("." + id + ".gz") && Number(f.split(".")[0]) > Date.now(),
   );
   return file
-    ? (await readFile(join(directory(), file))).toString("base64")
+    ? (
+        await readFile(/* turbopackIgnore: true */ join(directory(key), file))
+      ).toString("base64")
     : null;
 }

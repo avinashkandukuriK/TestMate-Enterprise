@@ -39,9 +39,30 @@ All endpoints use POST. The public /api/executions endpoint only prepares a manu
 | /api/runs/inventory | Runner | Publish tagged Playwright cases and projects |
 | /api/runs/heartbeat | Runner | Renew availability during report generation |
 
+## Projects and account settings
+
+Open **My projects** at `/projects` to search, favorite, or set a default. Signing in at the root opens your only active project, your chosen default, or the picker. Direct project links keep their scope. Old unscoped application links resolve to the original project. **My account** includes profile, password, other sessions, display preferences and My access. Run defaults are per user, project and browser. Favorite and default projects follow the account.
+
+### Onboard a Playwright project
+
+1. Sign in as Team Admin. Choose **Workspace admin → Projects → New project**. Pick a unique permanent key and provide the name, owner, HTTPS GitHub URL and branch. Save an incomplete repository configuration as a draft.
+2. Enable environments, assign members, set worker and history limits and review the project. The owner is a contact and must also have access. Workspace limits cap project limits.
+3. Activate the project and select **Runner setup**. Save the generated configuration privately in the correct repository checkout. The project must use the compatible TestMate runner, supported tags and execution contract. URL and branch are metadata. TestMate does not fetch GitHub code.
+4. Start the updated runner with `npm run agent`. Wait for test discovery and verify availability before submitting work. Use **Environments** to configure browser limits and approved targets. Stop jobs before rotating credentials.
+5. Manage assignments and project status from **Projects → Manage**. Pausing or archiving removes the project from the picker and blocks new submissions and claims. Work in progress may finish. Reactivation restores access to retained history. Archiving does not extend retention.
+
+### Access and migration
+
+- The existing project has key `main`. Its configuration, queue, reports, member grants and runner token remain in place. Rotating the main credential disables its original token. Unscoped runner requests target only main. New project credentials cannot be used there.
+- Each project uses its own queue and report namespace. The workspace stores project definitions, grants and runner credential digests in the existing private workspace snapshot. A single project inventory is maintained from the latest sync. Use separate checkouts and credentials for each project.
+- The UI sends `X-TestMate-Project` on all run requests. The session or runner credential must authorize the selected key. Project URLs use `/projects/<key>/dashboard` and `/projects/<key>/executions/<id>`. Display IDs include the project key. Browser targets such as chromium are independent of TestMate project keys.
+- Team Admin always has all access. Workspace admin controls workspace members, custom roles and projects. **Roles & permissions** can edit or clone project roles. Project Admin is a project role. Every assigned member may read run history. Role grants control submissions, Allure, suites, environments, runners and project limits. Existing QA suite grants continue on main when the member role is inherited.
+- Open the project switcher and choose **View as role** for a read-only simulation. Exit preview to change data. This previews role capabilities for the selected project and does not impersonate another account.
+- The `/api/auth/portfolio` endpoint reads the accessible directory, manages personal preferences and other sessions, and checks Team Admin privileges plus workspace revision before project or role edits. Existing invitation and password reset email flows still require SMTP.
+
 ## Workspace administration
 
-Team Admins manage invitations, session revocation, members and policies. QA Leads manage suites, environments and runners. Existing QA Engineer suite grants survive migration until a role change. All active members can read results. Viewers cannot run tests. Profile and password changes are under the user icon.
+Team Admins manage invitations, session revocation, members and policies. QA Leads manage suites, environments and runners. Existing QA Engineer suite grants survive migration until a role change. Assigned members can read results. The default Viewer role cannot run tests. Profile and password changes are under the user icon.
 
 Workspace configuration, inventory, membership, password verifiers and session digests are stored in .testmate/workspace.json locally and testmate/workspace.json in the private Blob store when hosted, separately from expiring execution data. Run history is pruned on access according to the configured 1–10 day window. Private files from older runs may remain until their original storage TTL, within the 10-day maximum. Changing retention does not remove independent files on runner machines.
 

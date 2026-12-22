@@ -1,3 +1,5 @@
+import { portfolio } from "@/lib/project-admin";
+import { init } from "@/lib/portfolio";
 import { randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { after, NextResponse } from "next/server";
 import {
@@ -300,6 +302,14 @@ async function handle(req: Request, action: string) {
   const { user, session } = active;
   if (action !== "session" && req.headers.get("x-testmate-user") !== user.id)
     fail("Sign in again.", 401);
+  if (
+    req.headers.get("x-testmate-preview") &&
+    action !== "session" &&
+    action !== "logout"
+  )
+    fail("Preview is read-only.", 403);
+  if (action === "portfolio")
+    return reply(await portfolio(s, user, session, body));
   if (action === "session" || action === "touch") {
     if (action === "touch" && now - session.seen >= minute) {
       session.seen = now;
@@ -346,6 +356,8 @@ async function handle(req: Request, action: string) {
       joined: false,
     };
     c.members.push(m);
+    if (body.unassigned === true)
+      init(c).projects.find((p) => p.key === "main")!.assignments[m.id] = "";
     const key = issue(m, "activate");
     await save(true);
     await send(email, "activate", key);
@@ -365,6 +377,10 @@ async function handle(req: Request, action: string) {
       return reply();
     }
     case "remove":
+      for (const p of init(c).projects) {
+        delete p.assignments[m.id];
+        if (p.owner === m.id) p.owner = "";
+      }
       c.members = c.members.filter((v) => v !== m);
       break;
     case "revoke":

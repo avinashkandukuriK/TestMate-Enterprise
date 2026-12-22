@@ -5,7 +5,9 @@ import { RefreshCw } from "lucide-react";
 export type Result = Run["tests"][number];
 export const complete = (r: Run) => ["PASSED", "FAILED"].includes(r.status);
 export const numberOf = (r: Run) =>
-  "EXE-" + r.number.toString(36).toUpperCase();
+  (r.projectKey ? r.projectKey.toUpperCase() + "-" : "") +
+  "EXE-" +
+  r.number.toString(36).toUpperCase();
 export const statusOf = (t: Result) =>
   ["PASSED", "SKIPPED"].includes(t.status) ? t.status : "FAILED";
 export const duration = (ms: number) =>

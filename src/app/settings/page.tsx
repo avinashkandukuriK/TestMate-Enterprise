@@ -1,4 +1,5 @@
 "use client";
+import { ProjectsPanel, RoleMatrix } from "@/components/project-admin";
 import { useState } from "react";
 import { account } from "@/components/account";
 import { UserPlus, ShieldCheck, Settings2 } from "lucide-react";
@@ -11,6 +12,7 @@ const tabs = [
   "Roles & permissions",
   "Execution policies",
   "Reporting & retention",
+  "Projects",
 ];
 function status(m: Member) {
   return m.disabled
@@ -35,7 +37,7 @@ function EditMember({
     [disabled, disable] = useState(!!member?.disabled),
     [error, warn] = useState(""),
     [busy, wait] = useState(false);
-  async function run(action: string, fields: object = {}) {
+  async function run(action: string, fields: Record<string, unknown> = {}) {
     if (busy) return;
     if (
       member &&
@@ -62,6 +64,7 @@ function EditMember({
           role,
           disabled,
           ...fields,
+          unassigned: fields.unassigned === "on",
         },
         user.id,
       );
@@ -107,13 +110,24 @@ function EditMember({
           </>
         )}
         <label>
-          Role
+          Member role
           <select value={role} onChange={(e) => choose(e.target.value as Role)}>
             {roles.map((r) => (
               <option key={r}>{r}</option>
             ))}
           </select>
         </label>
+        <small>
+          Team Admin applies workspace-wide. Other roles apply to the original
+          project when inherited. Manage access to each project under Projects →
+          Manage → Team.
+        </small>
+        {!member && role !== "Team Admin" && (
+          <label className="ws-check">
+            <input type="checkbox" name="unassigned" defaultChecked />
+            Start without project access
+          </label>
+        )}
         {member && (
           <label>
             <input
@@ -217,8 +231,8 @@ function Policies({ reporting }: { reporting: boolean }) {
                 Allure reporting
               </h2>
               <p>
-                Automatic for passed and failed executions. Only authenticated
-                team members can open or download available reports.
+                Automatic for passed and failed executions. Only team members
+                with report access can open or download available reports.
               </p>
               <p>
                 Report generation cannot change a test outcome. Oversized
@@ -300,7 +314,7 @@ function Policies({ reporting }: { reporting: boolean }) {
 }
 export default function Settings() {
   const { connected, role, config, personalize } = usePortal();
-  const [tab, select] = useState(0),
+  const [tab, select] = useState(4),
     [editor, edit] = useState<string | null>(null),
     [message, set] = useState("");
   const [query, search] = useState(""),
@@ -319,7 +333,7 @@ export default function Settings() {
     <>
       <div className="row">
         <Heading
-          title="Settings"
+          title="Workspace administration"
           description="Manage team access and shared execution policies."
         />
         {connected && role === "Team Admin" && tab === 0 && (
@@ -357,7 +371,9 @@ export default function Settings() {
               </button>
             ))}
           </div>
-          {tab === 0 ? (
+          {tab === 4 ? (
+            <ProjectsPanel />
+          ) : tab === 0 ? (
             <section className="panel pad stack">
               <h2>Team members · {config.members.length}</h2>
               <div className="row">
@@ -371,7 +387,7 @@ export default function Settings() {
                   />
                 </label>
                 <label>
-                  Role
+                  Workspace role / initial project access
                   <select
                     value={filter}
                     onChange={(e) => byRole(e.target.value)}
@@ -476,40 +492,7 @@ export default function Settings() {
               )}
             </section>
           ) : tab === 1 ? (
-            <section className="panel pad">
-              <h2>Role access</h2>
-              <div className="scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Permission</th>
-                      {roles.map((r) => (
-                        <th key={r}>{r}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[
-                      "View results and reports",
-                      "Run and rerun tests",
-                      "Manage suites and request sync",
-                      "Manage environments",
-                      "Manage runners",
-                      "Manage members and policies",
-                    ].map((s, i) => (
-                      <tr key={s}>
-                        <td>{s}</td>
-                        {roles.map((r, j) => (
-                          <td key={r}>
-                            {j <= [4, 3, 1, 1, 1, 0][i] ? "Yes" : "—"}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
+            <RoleMatrix />
           ) : (
             <Policies key={tab + "-" + config.revision} reporting={tab === 3} />
           )}

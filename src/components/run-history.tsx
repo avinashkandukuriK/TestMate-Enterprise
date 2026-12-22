@@ -1,7 +1,7 @@
 "use client";
 import { blocked } from "@/lib/policy";
 import { useState, Suspense } from "react";
-import Link from "next/link";
+import Link from "@/components/project-link";
 import { useSearchParams } from "next/navigation";
 import { Layers, Activity, Clock, CircleCheck, CircleX } from "lucide-react";
 import { usePortal, type Run } from "./portal-shell";
@@ -39,7 +39,7 @@ function RunTable({
               "Execution",
               "Status",
               "Environment",
-              "Project",
+              "Browser / API",
               "Pass / Fail / Skip",
               "Pass rate",
               "Duration",
@@ -86,7 +86,7 @@ function RunTable({
                     <td>
                       <div className="tools">
                         {complete(r) && <ReportButtons run={r} small />}
-                        {role !== "Viewer" && (
+                        {config.rights?.includes("run") && (
                           <button
                             disabled={!!blocked(config, r.request, role)}
                             title={
@@ -146,7 +146,7 @@ export function RunHistory({ compact = false }: { compact?: boolean }) {
 }
 function Workspace({ compact }: { compact: boolean }) {
   const params = useSearchParams();
-  const { runs, connected, now, display, launch, role, config } = usePortal();
+  const { runs, connected, now, display, launch, config, root } = usePortal();
   const [order, sort] = useState(params.get("sort") || "new");
   const [query, setQuery] = useState(params.get("q") || "");
   const get = (k: string) => params.get(k) || "";
@@ -163,7 +163,11 @@ function Workspace({ compact }: { compact: boolean }) {
     return base + "?" + next.toString();
   }
   function apply(key: string, value: string) {
-    window.history.replaceState(null, "", url(key, value));
+    window.history.replaceState(
+      null,
+      "",
+      root + url(key, value).replace(/^\/\?/, "/dashboard?"),
+    );
   }
   const date = new Intl.DateTimeFormat("en-CA", {
     timeZone: display.zone,
@@ -255,10 +259,10 @@ function Workspace({ compact }: { compact: boolean }) {
         ]}
       />
       <Select
-        label="Project"
+        label="Browser / API"
         value={get("project")}
         change={(v) => apply("project", v)}
-        options={[["", "All projects"], ...Object.entries(projects)]}
+        options={[["", "All browsers and API"], ...Object.entries(projects)]}
       />
       <Select
         label="Suite"
@@ -327,7 +331,7 @@ function Workspace({ compact }: { compact: boolean }) {
                   "Name",
                   "Run ID",
                   "Environment",
-                  "Project",
+                  "Browser / API",
                   "Suite",
                   "Status",
                   "Duration ms",
@@ -414,7 +418,7 @@ function Workspace({ compact }: { compact: boolean }) {
               ? "No executions match these filters"
               : "No executions yet"}
           </h2>
-          {role !== "Viewer" && (
+          {config.rights?.includes("run") && (
             <button
               className="primary"
               disabled={config.paused}
@@ -484,7 +488,9 @@ function Workspace({ compact }: { compact: boolean }) {
           <div className="breakdowns">
             {(["project", "environment"] as const).map((k) => (
               <section className="panel pad" key={k}>
-                <h2>{k === "project" ? "Project" : "Environment"} pass rate</h2>
+                <h2>
+                  {k === "project" ? "Browser / API" : "Environment"} pass rate
+                </h2>
                 {Array.from(new Set(rows.map((r) => r.request[k]))).map((v) => (
                   <Link
                     key={v}

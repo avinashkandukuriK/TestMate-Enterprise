@@ -21,10 +21,19 @@ import {
 import type { ExecutionRequest } from "@/lib/execution-contract";
 
 import { standard, normalize, type Role } from "@/lib/policy";
-import { Gate, signOut, Profile } from "./account";
+import { Gate, signOut, account } from "./account";
 import type { Member } from "@/lib/policy";
-import { Preferences } from "./preferences";
-import { Sheet } from "./management";
+import {
+  Entry,
+  Switcher,
+  MyProjects,
+  PreviewBanner,
+  type Scope,
+} from "./project-entry";
+import { AccountView, ProjectSettings } from "./account-view";
+import { projectUrl, type Directory } from "@/lib/portfolio";
+import { Layers3, Settings2 } from "lucide-react";
+
 import { UserRound } from "lucide-react";
 import { Drawer } from "./drawer";
 export type Agent = {
@@ -35,6 +44,7 @@ export type Agent = {
   projects: string[];
 };
 export type Run = {
+  projectKey?: string;
   counts?: { total: number; passed: number; skipped: number };
   number: number;
   started: number | null;
@@ -58,11 +68,18 @@ export type Run = {
     status: string;
   }[];
 };
-async function call(action: string, accountId: string, body?: object) {
+async function request(
+  scope: Scope,
+  action: string,
+  accountId: string,
+  body?: object,
+) {
   const response = await fetch("/api/runs/" + action, {
     method: "POST",
     headers: {
       "X-TestMate-User": accountId,
+      "X-TestMate-Project": scope.project!.key,
+      "X-TestMate-Preview": scope.previewRole,
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body ?? {}),
@@ -77,9 +94,51 @@ async function call(action: string, accountId: string, body?: object) {
   return data;
 }
 
-function useWorkspace(user: Member, expire: () => void) {
+function useWorkspace(user: Member, expire: () => void, scope: Scope) {
+  const { project, directory, previewRole, setDirectory } = scope;
+  const root = project ? "/projects/" + project.key : "";
+  const prefs =
+    user.id + (project && project.key !== "main" ? "." + project.key : "");
+  const [roleLabel, label] = useState<string>(
+    previewRole || project?.role || user.role,
+  );
+  function call(action: string, id: string, data?: object) {
+    return request(scope, action, id, data);
+  }
+  async function reloadDirectory() {
+    const next: Directory = await account(
+      "portfolio",
+      { kind: "directory" },
+      user.id,
+    );
+    setDirectory(next);
+    return next;
+  }
+  async function adminChange(body: object) {
+    if (previewRole) throw Error("Preview is read-only.");
+    try {
+      const result = await account(
+        "portfolio",
+        { revision: directory.revision, ...body },
+        user.id,
+      );
+      const d = await reloadDirectory();
+      if (!project)
+        configure({
+          ...standard(),
+          members: d.members,
+          ...d.limits,
+          revision: d.revision,
+        });
+      return { ...result, revision: d.revision };
+    } catch (e) {
+      if ((e as { status: number }).status === 401) expire();
+      throw e;
+    }
+  }
+
   const router = useRouter();
-  const path = usePathname();
+  const path = usePathname().slice(root.length);
   const [drawer, setDrawer] = useState(false);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [now, setNow] = useState(0);
@@ -126,18 +185,18 @@ function useWorkspace(user: Member, expire: () => void) {
         }
       } catch {}
       setNow(Date.now());
-      const saved = loadDefaults(user.id);
+      const saved = loadDefaults(prefs);
       try {
-        markPersonal(!!localStorage.getItem(preferenceKey + user.id));
+        markPersonal(!!localStorage.getItem(preferenceKey + prefs));
       } catch {}
       setDefaults(saved);
       setDraft(saved);
     }, 0);
     return () => clearTimeout(id);
-  }, [user.id]);
+  }, [user.id, prefs]);
   function save(values: ExecutionRequest) {
     const data = { ...values, executionId: values.grep.slice(1) };
-    localStorage.setItem(preferenceKey + user.id, JSON.stringify(data));
+    localStorage.setItem(preferenceKey + prefs, JSON.stringify(data));
     markPersonal(true);
     setDefaults(data);
     setDraft(data);
@@ -150,9 +209,15 @@ function useWorkspace(user: Member, expire: () => void) {
     setQueued("");
   }
   function launch(values = defaults) {
-    if (role === "Viewer" || config.paused) {
+    if (config.scoped && !config.inventory.length) {
       setError(
-        role === "Viewer"
+        "Connect the project runner and sync its tests before starting a run.",
+      );
+      return;
+    }
+    if (!config.rights?.includes("run") || config.paused) {
+      setError(
+        !config.rights?.includes("run")
           ? "Your role is view only."
           : "New executions are paused.",
       );
@@ -204,6 +269,19 @@ function useWorkspace(user: Member, expire: () => void) {
     const request = ++version.current;
     setLoading(true);
     try {
+      if (!project) {
+        const d = await reloadDirectory();
+        if (request !== version.current) return false;
+        configure({
+          ...standard(),
+          members: d.members,
+          ...d.limits,
+          revision: d.revision,
+        });
+        setConnected(true);
+        setError("");
+        return true;
+      }
       const data = await call("history", value, {
         before: Number.MAX_SAFE_INTEGER,
       });
@@ -219,7 +297,13 @@ function useWorkspace(user: Member, expire: () => void) {
       const index = (data.runs as Run[]).findIndex(
         (r) =>
           r.id === key ||
-          "EXE-" + r.number.toString(36).toUpperCase() === key?.toUpperCase(),
+          (project.key === "main" &&
+            "EXE-" + r.number.toString(36).toUpperCase() ===
+              key?.toUpperCase()) ||
+          project.key.toUpperCase() +
+            "-EXE-" +
+            r.number.toString(36).toUpperCase() ===
+            key?.toUpperCase(),
       );
       if (request !== version.current) return false;
       if (index >= 0) {
@@ -232,7 +316,8 @@ function useWorkspace(user: Member, expire: () => void) {
       if (!Array.isArray(data.runs))
         throw new Error("Execution history is unavailable.");
       accountId.current = value;
-      setRuns(data.runs);
+      setRuns(data.runs.map((r: Run) => ({ ...r, projectKey: project.key })));
+      label(data.projectRole);
       setAgents(data.agents || []);
       if (data.workspace) {
         configure(data.workspace);
@@ -246,6 +331,11 @@ function useWorkspace(user: Member, expire: () => void) {
     } catch (err) {
       if (request !== version.current) return false;
       if ((err as { status?: number }).status === 401) disconnect();
+      if ((err as { status?: number }).status === 403) {
+        setRuns([]);
+        setConnected(false);
+        location.replace("/projects");
+      }
       setError(err instanceof Error ? err.message : "Unable to connect.");
       return false;
     } finally {
@@ -257,20 +347,21 @@ function useWorkspace(user: Member, expire: () => void) {
     if (!connected || path.startsWith("/executions/")) void refresh();
   });
   useEffect(() => {
-    onRoute();
+    const timer = setTimeout(() => onRoute(), 0);
+    return () => clearTimeout(timer);
   }, [path]);
   const active = runs.some(
     (run) =>
       ["RUNNING", "QUEUED"].includes(run.status) || run.report === "Generating",
   );
   useEffect(() => {
-    if (!connected || loading) return;
+    if (!connected || loading || !project) return;
     const timer = setTimeout(() => poll(), active ? 8000 : 30000);
     return () => clearTimeout(timer);
-  }, [active, connected, loading, queued, error, runs]);
+  }, [active, connected, loading, queued, error, runs, project]);
 
   async function enqueue() {
-    if (!accountId.current || busy.current) return;
+    if (!accountId.current || busy.current || previewRole || !project) return;
     busy.current = true;
     setSending(true);
     setNotice("");
@@ -299,7 +390,7 @@ function useWorkspace(user: Member, expire: () => void) {
     pending.current = null;
     setQueued(id);
     setDrawer(false);
-    router.push("/executions/" + id);
+    router.push(root + "/executions/" + id);
     await refresh();
   }
   const selected = runs.find((r) => r.id === queued);
@@ -322,6 +413,8 @@ function useWorkspace(user: Member, expire: () => void) {
     }
   }
   async function modify(change: object) {
+    if (previewRole) throw Error("Preview is read-only.");
+    if (!project) return adminChange(change);
     const current = accountId.current;
     if (!current) throw Error("Connect first.");
     try {
@@ -330,7 +423,7 @@ function useWorkspace(user: Member, expire: () => void) {
         ...change,
       });
       if (current !== accountId.current) throw Error("Disconnected.");
-      await refresh();
+      await Promise.all([refresh(), reloadDirectory()]);
       if (current !== accountId.current) throw Error("Disconnected.");
       return result;
     } catch (e) {
@@ -356,6 +449,10 @@ function useWorkspace(user: Member, expire: () => void) {
   });
 
   return {
+    ...scope,
+    adminChange,
+    root,
+    roleLabel,
     drawer,
     config,
     role,
@@ -403,24 +500,74 @@ export function PortalShell({ children }: { children: ReactNode }) {
   return (
     <Gate>
       {(user, expire) => (
-        <SignedIn key={user.id} user={user} expire={expire}>
-          {children}
-        </SignedIn>
+        <Entry user={user} expire={expire}>
+          {(scope) => (
+            <SignedIn
+              key={user.id + ":" + scope.project?.key + ":" + scope.previewRole}
+              scope={scope}
+              user={user}
+              expire={expire}
+            >
+              {children}
+            </SignedIn>
+          )}
+        </Entry>
       )}
     </Gate>
   );
 }
 function SignedIn({
+  scope,
   children,
   user,
   expire,
 }: {
   children: ReactNode;
+  scope: Scope;
   user: Member;
   expire: () => void;
 }) {
-  const state = useWorkspace(user, expire);
-  const pathname = usePathname();
+  const state = useWorkspace(user, expire, scope);
+  const { root, project, previewRole } = state;
+  const pathname = usePathname().slice(root.length);
+  const inAccount = pathname === "/account";
+  const admin = user.role === "Team Admin" && !previewRole;
+  useEffect(() => {
+    let dirty = false;
+    const changed = (e: Event) => {
+      if ((e.target as Element).closest("form")) dirty = true;
+    };
+    const prevent = (e: BeforeUnloadEvent) => {
+      if (dirty) {
+        e.preventDefault();
+        e.returnValue = true;
+      }
+    };
+    const changingProject = (e: MouseEvent) => {
+      const link = (e.target as Element).closest("a");
+      if (!dirty || !link || e.ctrlKey || e.metaKey || link.target === "_blank")
+        return;
+      if (!link.pathname.startsWith(root + "/") || !root) {
+        if (!window.confirm("Discard unsaved changes and leave this page?")) {
+          e.preventDefault();
+          e.stopPropagation();
+        } else dirty = false;
+      }
+    };
+    document.addEventListener("click", changingProject, true);
+    const saved = () => {
+      dirty = false;
+    };
+    document.addEventListener("input", changed);
+    document.addEventListener("submit", saved);
+    window.addEventListener("beforeunload", prevent);
+    return () => {
+      document.removeEventListener("click", changingProject, true);
+      document.removeEventListener("input", changed);
+      document.removeEventListener("submit", saved);
+      window.removeEventListener("beforeunload", prevent);
+    };
+  }, [pathname, root]);
   const [collapsed, collapse] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [issue, warn] = useState("");
@@ -455,7 +602,11 @@ function SignedIn({
         }
       >
         <aside className={expanded ? "visible" : ""}>
-          <Link href="/" className="brand" onClick={() => setExpanded(false)}>
+          <Link
+            href="/projects"
+            className="brand"
+            onClick={() => setExpanded(false)}
+          >
             <span>
               <Play size={18} fill="currentColor" />
             </span>
@@ -466,36 +617,56 @@ function SignedIn({
             id="navigation"
             className={expanded ? "expanded" : ""}
           >
-            {navigation.map(({ label, href, icon: Icon }) => (
+            {project &&
+              navigation.map(({ label, href, icon: Icon }) => (
+                <Link
+                  key={href}
+                  href={projectUrl(project.key, href)}
+                  title={label}
+                  aria-label={label}
+                  aria-current={
+                    (pathname === "/dashboard" && href === "/") ||
+                    pathname === href ||
+                    (href !== "/" && pathname.startsWith(href + "/"))
+                      ? "page"
+                      : undefined
+                  }
+                  onClick={() => setExpanded(false)}
+                >
+                  <Icon />
+                  <span>{label}</span>
+                </Link>
+              ))}
+            <Link
+              aria-current={pathname === "/projects" ? "page" : undefined}
+              href="/projects"
+            >
+              <Layers3 />
+              <span>My projects</span>
+            </Link>
+            {admin && (
               <Link
-                key={href}
-                href={href}
-                title={label}
-                aria-label={label}
-                aria-current={
-                  pathname === href ||
-                  (href !== "/" && pathname.startsWith(href + "/"))
-                    ? "page"
-                    : undefined
-                }
-                onClick={() => setExpanded(false)}
+                href="/admin"
+                aria-current={pathname === "/admin" ? "page" : undefined}
               >
-                <Icon />
-                <span>{label}</span>
+                <Settings2 />
+                <span>Workspace admin</span>
               </Link>
-            ))}
+            )}
           </nav>
-          <Link
-            href="/runners"
-            className="agentLink"
-            onClick={() => setExpanded(false)}
-          >
-            {state.connected
-              ? state.online
-                ? "● Runner available"
-                : "○ No idle runner"
-              : "○ Disconnected"}
-          </Link>
+          {project && (
+            <Link
+              href={root + "/runners"}
+              className="agentLink"
+              onClick={() => setExpanded(false)}
+            >
+              {state.connected
+                ? state.online
+                  ? "● Runner available"
+                  : "○ No idle runner"
+                : "○ Disconnected"}
+            </Link>
+          )}
         </aside>
         <div className="canvas">
           <header className="toolbar">
@@ -506,30 +677,30 @@ function SignedIn({
             >
               <PanelLeft />
             </button>
-            <strong>
-              {navigation.find(
-                (n) => pathname.split("/")[1] === n.href.slice(1),
-              )?.label || "Executions"}
-            </strong>
+            <Switcher />
             <div className="session">
-              {state.role !== "Viewer" && (
-                <button
-                  disabled={state.config.paused}
-                  className="primary"
-                  onClick={() => state.launch()}
+              {project &&
+                !inAccount &&
+                state.config.rights?.includes("run") && (
+                  <button
+                    disabled={state.config.paused}
+                    className="primary"
+                    onClick={() => state.launch()}
+                  >
+                    <Plus />
+                    New execution
+                  </button>
+                )}
+              {!previewRole && (
+                <Link
+                  className="icon"
+                  aria-label="My account"
+                  title="My account"
+                  href={root + "/account"}
                 >
-                  <Plus />
-                  New execution
-                </button>
+                  <UserRound />
+                </Link>
               )}
-              <button
-                className="icon"
-                aria-label="Personal preferences"
-                title="Personal preferences"
-                onClick={() => state.personalize(true)}
-              >
-                <UserRound />
-              </button>
               <button
                 className="account"
                 aria-label="Sign out"
@@ -559,20 +730,20 @@ function SignedIn({
                 {state.error}
               </p>
             )}
-            {children}
+            <PreviewBanner />
+            {pathname === "/projects" ? (
+              <MyProjects />
+            ) : inAccount && !previewRole ? (
+              <AccountView />
+            ) : pathname === "/settings" ? (
+              <ProjectSettings />
+            ) : (
+              children
+            )}
           </main>
         </div>
       </div>
       {state.drawer && <Drawer />}
-      {state.personal && (
-        <Sheet
-          title="Personal preferences"
-          close={() => state.personalize(false)}
-        >
-          <Profile user={user} />
-          <Preferences />
-        </Sheet>
-      )}
     </Workspace.Provider>
   );
 }

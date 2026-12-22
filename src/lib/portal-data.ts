@@ -29,7 +29,7 @@ export const projects: Record<BrowserProject, string> = {
   webkit: "WebKit",
   "mobile-chrome": "Mobile Chrome",
   api: "API only",
-  all: "All matching projects",
+  all: "All matching browsers and API",
 };
 export const profiles = {
   qa: "Quality assurance",

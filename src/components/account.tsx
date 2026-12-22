@@ -400,9 +400,14 @@ function SignIn({ link, initial }: { link?: LinkData; initial: string }) {
     </>
   );
 }
-export function Profile({ user }: { user: Member }) {
-  const [security, change] = useState(false),
-    [busy, wait] = useState(false),
+export function Profile({
+  user,
+  security = false,
+}: {
+  user: Member;
+  security?: boolean;
+}) {
+  const [busy, wait] = useState(false),
     [message, tell] = useState("");
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -461,16 +466,6 @@ export function Profile({ user }: { user: Member }) {
       <div className="actions">
         <button className="primary" disabled={busy}>
           {security ? "Update password" : "Save profile"}
-        </button>
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => {
-            change(!security);
-            tell("");
-          }}
-        >
-          {security ? "Back to profile" : "Change password"}
         </button>
       </div>
     </form>

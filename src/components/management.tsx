@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useEffect, useState, type ReactNode } from "react";
-import Link from "next/link";
+import Link from "@/components/project-link";
 import { X } from "lucide-react";
 import { usePortal, type Run } from "./portal-shell";
 import { Badge, numberOf } from "./metrics";
@@ -99,7 +99,7 @@ export function Commit({
   label?: string;
   disabled?: boolean;
 }) {
-  const { modify, config } = usePortal();
+  const { modify, config, previewRole } = usePortal();
   const [revision, setRevision] = useState(config.revision);
   const [busy, set] = useState(false),
     [error, show] = useState("");
@@ -127,7 +127,7 @@ export function Commit({
           {error}
         </p>
       )}
-      <button disabled={busy || disabled} className="primary">
+      <button disabled={!!previewRole || busy || disabled} className="primary">
         {busy ? "Saving…" : label}
       </button>
     </form>

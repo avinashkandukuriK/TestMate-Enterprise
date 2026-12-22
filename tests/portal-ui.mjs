@@ -41,7 +41,7 @@ try {
     [
       "Environment",
       "Test suite",
-      "Project",
+      "Browser / API",
       "Parallel workers",
       "Execution",
       "Filter by status",
@@ -151,23 +151,16 @@ try {
     );
     await auth(operator);
     await expect(button("Sign out")).toBeVisible();
-    await button("Personal preferences").first().click();
-    await page
-      .getByRole("dialog")
-      .getByRole("combobox", { name: "Environment", exact: true })
-      .selectOption("dev");
+    await page.getByRole("link", { name: "My account" }).click();
+    await button("Preferences").click();
+    await label("Environment").selectOption("dev");
     await label("Parallel workers").selectOption("3");
     await page.getByRole("switch").uncheck();
     await button("Save defaults").click();
     await page.reload();
-    await button("Personal preferences").first().click();
-    await expect(
-      page
-        .getByRole("dialog")
-        .getByRole("combobox", { name: "Environment", exact: true }),
-    ).toHaveValue("dev");
+    await button("Preferences").click();
+    await expect(label("Environment")).toHaveValue("dev");
     await button("Restore defaults").click();
-    await button("Close").click();
 
     await go("Test Suites", "Test suites");
     await button("Run API contracts").click();
@@ -384,7 +377,8 @@ try {
     await expect(button("Sign in")).toBeVisible();
     await auth(admin);
     await expect(button("Sign out")).toBeVisible();
-    await go("Settings");
+    await go("Workspace admin", "Workspace administration");
+    await button("Team members").click();
     await snap("team-admin");
     await button("Invite member").click();
     await label("Full name").fill("Demo account");
@@ -395,11 +389,17 @@ try {
     await button("Execution policies").click();
     await page.getByRole("switch", { name: "Pause new runs" }).click();
     await button("Pause executions").click();
-    await expect(button("New execution")).toBeDisabled();
+    await expect(
+      page.getByRole("switch", { name: "Pause new runs" }),
+    ).toBeChecked();
     await page.getByRole("switch", { name: "Pause new runs" }).click();
     await button("Resume executions").click();
-    await expect(button("New execution")).toBeEnabled();
+    await expect(
+      page.getByRole("switch", { name: "Pause new runs" }),
+    ).not.toBeChecked();
     await button("Reporting & retention").click();
+    await button("Projects").click();
+    await page.getByRole("link", { name: "Open project" }).click();
     await go("Test Suites", "Test suites");
     await label("Search suites").fill("Test discovery");
     await button("API contracts").click();
@@ -486,8 +486,8 @@ try {
     expect(
       (await context.cookies()).find((c) => c.name === "testmate").expires,
     ).toBeGreaterThan(Date.now() / 1000);
-    await button("Personal preferences").first().click();
-    await button("Change password").click();
+    await page.getByRole("link", { name: "My account" }).click();
+    await button("Security").click();
     await label("Current password").fill(nextPass);
     await label("New password").fill(password);
     await label("Confirm password").fill(password);
@@ -545,6 +545,217 @@ try {
         { email: "unknown@example.com" },
         i === 3 ? 429 : 200,
       );
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await sign(operator);
+    await auth(admin);
+    await go("Workspace admin", "Workspace administration");
+    await button("New project").click();
+    await label("Project name").fill("Payments");
+    await label("Project key").fill("pay");
+    await button("Next").click();
+    await label("GitHub repository URL").fill(
+      "https://github.com/example/payments",
+    );
+    await button("Next").click();
+    await button("Next").click();
+    await page
+      .getByRole("dialog")
+      .getByRole("combobox", { name: "Test Developer" })
+      .selectOption("Viewer");
+    await button("Next").click();
+    await button("Next").click();
+    await snap("project-review");
+    await button("Create project").click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await snap("workspace-projects");
+    await button("Roles & permissions").click();
+    await button("Clone Viewer").click();
+    await label("Role name").fill("Analyst");
+    await label("Run and rerun tests").check();
+    await button("Save permissions").click();
+    await expect(button("Edit Analyst")).toBeVisible();
+    await snap("role-matrix");
+    const directory = () => api(admin, "portfolio", { kind: "directory" });
+    const mutate = async (data) =>
+      api(admin, "portfolio", {
+        ...data,
+        revision: (await directory()).revision,
+      });
+    const projectCall = async (
+      c,
+      key,
+      action,
+      data = {},
+      status = 200,
+      preview = "",
+    ) => {
+      const res = await (c.api || context.request).post("/api/runs/" + action, {
+        data,
+        headers: {
+          "x-testmate-project": key,
+          "x-testmate-preview": preview,
+          ...(c.api
+            ? { "x-testmate-user": c.id }
+            : { Authorization: "Bearer " + c }),
+        },
+      });
+      const result = await res.json();
+      if (res.status() !== status)
+        throw Error(
+          key +
+            " " +
+            action +
+            " expected " +
+            status +
+            " got " +
+            res.status() +
+            " " +
+            result.error,
+        );
+      return result;
+    };
+    const project = (await directory()).projects.find((p) => p.key === "pay");
+    expect(project.assignments[operator.id]).toBe("Viewer");
+    await api(operator, "portfolio", { kind: "runner-key", key: "pay" }, 403);
+    await projectCall(qa, "pay", "history", {}, 403);
+    expect((await projectCall(operator, "pay", "history")).runs).toEqual([]);
+    await projectCall(operator, "pay", "enqueue", run, 403);
+    await projectCall(operator, "pay", "report", { id: job.id }, 404);
+    await projectCall(admin, "pay", "enqueue", run, 403, "QA Lead");
+    await projectCall(
+      admin,
+      "pay",
+      "settings",
+      { kind: "sync" },
+      403,
+      "Project Admin",
+    );
+    await projectCall(operator, "pay", "history", {}, 403, "QA Lead");
+    const { credential } = await mutate({ kind: "runner-key", key: "pay" });
+    await projectCall(credential, "main", "claim", { agent }, 401);
+    await projectCall(runner, "pay", "claim", { agent }, 401);
+    await projectCall(credential, "pay", "inventory", {
+      kind: "inventory",
+      source: "pay-agent",
+      cases: [{ name: "payments test", tags: ["@api"], projects: ["api"] }],
+    });
+    const payRun = {
+      ...job.request,
+      id: job.id,
+      environment: "qa",
+      executionId: "payments-run",
+      workers: 1,
+    };
+    await mutate({
+      kind: "project",
+      ...project,
+      assignments: { [operator.id]: "Analyst" },
+    });
+    await projectCall(operator, "pay", "enqueue", payRun, 202);
+    const payJob = (await projectCall(credential, "pay", "claim", { agent }))
+      .job;
+    expect(payJob.id).toBe(job.id);
+    await projectCall(credential, "pay", "update", {
+      ...payJob,
+      agent,
+      status: "PASSED",
+      durationMs: 100,
+      tests: [tests[0]],
+      generating: true,
+    });
+    const payReport = gzipSync(
+      "<html><body>Payments only</body></html>",
+    ).toString("base64");
+    await projectCall(credential, "pay", "publish", {
+      ...payJob,
+      html: payReport,
+    });
+    expect(
+      (await projectCall(operator, "pay", "report", { id: job.id })).html,
+    ).toBe(payReport);
+    expect(
+      (await projectCall(admin, "main", "report", { id: job.id })).html,
+    ).toBe(html);
+    await mutate({ kind: "rule", name: "Analyst", grants: [] });
+    await projectCall(operator, "pay", "report", { id: job.id }, 403);
+    await projectCall(operator, "pay", "enqueue", payRun, 403);
+    await page.goto("/");
+    await expect(page.locator("h1")).toHaveText("My projects");
+    await button("Favorite Payments").click();
+    await expect(button("Favorite Payments")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    const card = page
+      .locator(".projectGrid section")
+      .filter({ hasText: "Payments" });
+    await card.getByText("Set as default").click();
+    await expect(card.getByText("Clear default")).toBeVisible();
+    await snap("my-projects");
+    await page.goto("/");
+    await page.waitForURL("**/projects/pay/dashboard");
+    await expect(page.locator(".switchName")).toContainText("Payments");
+    await page.locator(".switcher summary").click();
+    await page
+      .getByRole("combobox", { name: "View as role" })
+      .selectOption("Viewer");
+    await expect(button("Exit preview")).toBeVisible();
+    await expect(button("New execution")).toHaveCount(0);
+    await snap("role-preview");
+    await button("Exit preview").click();
+    await button("New execution").click();
+    await expect(page.getByRole("dialog")).toContainText("Payments");
+    await button("Close").click();
+    await go("Executions");
+    await expect(page.getByText("payments-run", { exact: true })).toBeVisible();
+    await expect(page.getByText("catalog-check", { exact: true })).toHaveCount(
+      0,
+    );
+    const other = await context.newPage();
+    await other.goto("/projects/main/executions");
+    await expect(
+      other.locator('a[href="/projects/main/executions/' + job.id + '"]'),
+    ).toBeVisible();
+    await expect(page.locator(".switchName")).toContainText("Payments");
+    await other.close();
+    await page.getByRole("link", { name: "My account" }).click();
+    await button("My access").click();
+    await snap("my-access");
+    await page.setViewportSize({ width: 375, height: 812 });
+    await snap("mobile-access");
+    await page.goto("/admin");
+    await expect(button("New project")).toBeVisible();
+    await snap("mobile-projects");
+    await mutate({ ...project, kind: "project", status: "Paused" });
+    await projectCall(admin, "pay", "enqueue", payRun, 403);
+    await mutate({ ...project, kind: "project", status: "Active" });
+    await projectCall(admin, "pay", "history");
+    await mutate({ ...project, kind: "project", status: "Archived" });
+    await projectCall(admin, "pay", "history", {}, 403);
+    await projectCall(credential, "pay", "claim", { agent }, 403);
+    await page.goto("/");
+    await page.waitForURL("**/projects/main/dashboard");
+    await expect(page.locator(".switchName")).toContainText("Playwright");
+    console.log(
+      "Passed project onboarding, roles, isolation, preview, multi-tab and archive tests",
+    );
+
+    const mainProject = (await directory()).projects.find(
+      (p) => p.key === "main",
+    );
+    await mutate({
+      ...mainProject,
+      kind: "project",
+      assignments: { [qa.id]: "" },
+    });
+    expect(
+      (await api(qa, "portfolio", { kind: "directory" })).projects,
+    ).toHaveLength(0);
+    await projectCall(qa, "main", "history", {}, 403);
+    await button("Sign out").click();
+    await auth(qa);
+    await expect(page.getByText(/No active projects assigned/)).toBeVisible();
+    await expect(button("New execution")).toHaveCount(0);
     expect(errors).toEqual([]);
     console.log("Portal workflow passed on desktop, tablet and mobile");
   } catch (error) {

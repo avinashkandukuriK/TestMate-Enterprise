@@ -68,6 +68,7 @@ export function Preferences() {
   const [message, setMessage] = useState("");
   const {
     defaults,
+    project,
     user,
 
     display,
@@ -90,11 +91,13 @@ export function Preferences() {
         worker restrictions apply to each run.
       </p>
       <div className="stack">
-        <Defaults
-          message={message}
-          setMessage={setMessage}
-          key={JSON.stringify(defaults)}
-        />
+        {project && (
+          <Defaults
+            message={message}
+            setMessage={setMessage}
+            key={JSON.stringify(defaults)}
+          />
+        )}
         <div className="stack">
           <section className="panel pad stack">
             <h2>General</h2>

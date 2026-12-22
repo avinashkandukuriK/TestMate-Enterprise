@@ -16,6 +16,8 @@ import { previewCommand } from "@/lib/execution-contract";
 
 export function Drawer() {
   const {
+    project,
+    previewRole,
     draft,
     config,
     role,
@@ -32,7 +34,10 @@ export function Drawer() {
     selected,
   } = usePortal();
   const preview = previewCommand(draft);
-  const error = preview.error || blocked(config, draft, role);
+  const error =
+    (previewRole ? "Preview is read-only." : "") ||
+    preview.error ||
+    blocked(config, draft, role);
   const command = error ? null : preview.command;
   const online = available.some((a) =>
     !a.projects?.length || draft.project === "all"
@@ -92,6 +97,10 @@ export function Drawer() {
             }
           }}
         >
+          <div className="scopeNote">
+            Project · {project?.name} ({project?.key.toUpperCase()})<br />
+            Environment · {draft.environment.toUpperCase()}
+          </div>
           <fieldset className="stack" disabled={sending}>
             <label>
               Execution name

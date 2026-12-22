@@ -18,11 +18,15 @@ import { join } from "node:path";
 import { expire, openQueue, retentionMs } from "./queue";
 
 type Operation<T> = (db: ReturnType<typeof openQueue>) => T;
-const fileName = "testmate/runs.sqlite";
+
 const day = 86400000;
 
 // For a small queue, commit the SQLite snapshot only if no other invocation changed it.
-async function snapshot<T>(action: Operation<T>) {
+async function snapshot<T>(action: Operation<T>, key: string) {
+  const fileName =
+    key === "main"
+      ? "testmate/runs.sqlite"
+      : "testmate/projects/" + key + "/runs.sqlite";
   // Read the storage version before the content. A concurrent write will invalidate our commit.
   const version = await head(fileName).catch((error) => {
     if (error instanceof BlobNotFoundError) return null;
@@ -73,21 +77,25 @@ async function snapshot<T>(action: Operation<T>) {
   }
 }
 
-export async function withQueue<T>(action: Operation<T>): Promise<T> {
+export async function withQueue<T>(
+  action: Operation<T>,
+  key = "main",
+): Promise<T> {
   if (process.env.VERCEL) {
     if (process.env.VERCEL_ENV !== "production")
       throw new Error("Production storage required");
     for (let i = 0; ; i++) {
       try {
-        return await snapshot(action);
+        return await snapshot(action, key);
       } catch (error) {
         if (!(error instanceof BlobPreconditionFailedError) || i >= 3)
           throw error;
       }
     }
   }
-  await cleanupReports();
-  const directory = process.env.TESTMATE_LOCAL_DIR || ".testmate";
+  await cleanupReports(key);
+  const base = process.env.TESTMATE_LOCAL_DIR || ".testmate";
+  const directory = key === "main" ? base : join(base, "projects", key);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const db = openQueue(join(directory, "runs.sqlite"));
   try {

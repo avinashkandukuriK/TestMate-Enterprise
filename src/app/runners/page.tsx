@@ -1,13 +1,13 @@
 "use client";
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/project-link";
 import { Monitor, Wrench } from "lucide-react";
 import { Heading, Connection, CopyText } from "@/components/ui";
 import { usePortal, type Agent } from "@/components/portal-shell";
 import { numberOf, Refresh, complete } from "@/components/metrics";
 import { Counts, Commit, Recent, Sheet, Toggle } from "@/components/management";
 export default function Runners() {
-  const { agents, connected, role, config, date, now, available, runs } =
+  const { agents, project, connected, config, date, now, available, runs } =
     usePortal();
   const [view, show] = useState(""),
     [name, pick] = useState(""),
@@ -135,7 +135,7 @@ export default function Runners() {
                             {age(a)}
                           </td>
                           <td data-label="Accept jobs">
-                            {role === "Team Admin" || role === "QA Lead" ? (
+                            {config.rights?.includes("runner") ? (
                               <Toggle
                                 name={a.name}
                                 on={enabled}
@@ -183,7 +183,8 @@ export default function Runners() {
           </p>
           <h3>2. Configure the agent</h3>
           <p>
-            Set TESTMATE_URL, TESTMATE_RUNNER_TOKEN and a unique
+            Set <code>TESTMATE_PROJECT_ID={project?.key}</code>, TESTMATE_URL,
+            the project’s TESTMATE_RUNNER_TOKEN and a unique
             TESTMATE_RUNNER_NAME in .env.runner. For URL overrides, configure
             the matching allowlist in the runner guide.
           </p>
@@ -214,30 +215,28 @@ export default function Runners() {
           <Recent list={list} />
         </Sheet>
       )}
-      {selected &&
-        view === "pause" &&
-        (role === "Team Admin" || role === "QA Lead") && (
-          <Sheet title={name} close={() => show("")}>
-            <p>
-              Existing jobs can finish. This controls whether the runner can
-              claim new jobs.
-            </p>
-            <Commit
-              change={{
-                kind: "runner",
-                name,
-                enabled: config.stopped.includes(name),
-              }}
-              done={() => {
-                set("Runner policy saved.");
-                show("");
-              }}
-              label={
-                config.stopped.includes(name) ? "Resume runner" : "Pause runner"
-              }
-            />
-          </Sheet>
-        )}
+      {selected && view === "pause" && config.rights?.includes("runner") && (
+        <Sheet title={name} close={() => show("")}>
+          <p>
+            Existing jobs can finish. This controls whether the runner can claim
+            new jobs.
+          </p>
+          <Commit
+            change={{
+              kind: "runner",
+              name,
+              enabled: config.stopped.includes(name),
+            }}
+            done={() => {
+              set("Runner policy saved.");
+              show("");
+            }}
+            label={
+              config.stopped.includes(name) ? "Resume runner" : "Pause runner"
+            }
+          />
+        </Sheet>
+      )}
     </>
   );
 }

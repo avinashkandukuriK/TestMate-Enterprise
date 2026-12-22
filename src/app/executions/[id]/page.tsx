@@ -1,7 +1,7 @@
 "use client";
 import { blocked } from "@/lib/policy";
 import { useState, use } from "react";
-import Link from "next/link";
+import Link from "@/components/project-link";
 import { usePortal, type Run } from "@/components/portal-shell";
 import { Connection, CopyText } from "@/components/ui";
 import { ReportButtons } from "@/components/report-buttons";
@@ -153,7 +153,7 @@ function Detail({ run: r }: { run: Run }) {
         </div>
         <div className="tools">
           <Refresh />
-          {role !== "Viewer" && (
+          {config.rights?.includes("run") && (
             <button
               disabled={!!blocked(config, v, role)}
               title={
@@ -285,7 +285,13 @@ function Detail({ run: r }: { run: Run }) {
                 disabled={!r.tests.length}
                 onClick={() =>
                   csv(n, [
-                    ["Test", "Project", "Status", "Duration ms", "Retries"],
+                    [
+                      "Test",
+                      "Browser / API",
+                      "Status",
+                      "Duration ms",
+                      "Retries",
+                    ],
                     ...r.tests.map((t) => [
                       t.title,
                       t.projectName,
@@ -318,7 +324,7 @@ function Detail({ run: r }: { run: Run }) {
               <br />
               Environment · {v.environment}
               <br />
-              Project · {projects[v.project]}
+              Browser / API · {projects[v.project]}
               <br />
               Workers · {v.workers}
               <br />

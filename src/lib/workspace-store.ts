@@ -1,14 +1,14 @@
+import { init, assigned, rights, type Registry, type Grant } from "./portfolio";
 import { writeVersion } from "./blob-version";
 import { get, head, put, BlobPreconditionFailedError } from "@vercel/blob";
 import { mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { createHash, timingSafeEqual, randomUUID } from "node:crypto";
 import {
+  roles,
   active,
   browsers,
   isEnv,
-  manages,
-  leads,
   standard,
   tagOf,
   type Config,
@@ -18,17 +18,20 @@ import {
 } from "./policy";
 import { remoteTags, browserProjects } from "./execution-contract";
 export type Account = Config["members"][number] & {
+  favorites?: string[];
+  home?: string;
   passwordHash?: string;
   link?: { hash: string; until: number; purpose: "activate" | "reset" };
   sessions?: { hash: string; expires: number; idle: number; seen: number }[];
   digest?: string;
 };
-type Private = Omit<Config, "members"> & {
-  members: Account[];
-  initialized?: boolean;
-  serial?: number;
-  limits?: Record<string, { until: number; count: number }>;
-};
+type Private = Omit<Config, "members"> &
+  Registry & {
+    members: Account[];
+    initialized?: boolean;
+    serial?: number;
+    limits?: Record<string, { until: number; count: number }>;
+  };
 export type Snapshot = { config: Private; etag?: string };
 const path = "testmate/workspace.json";
 const local = () =>
@@ -84,7 +87,9 @@ export async function persist(
   const data = JSON.stringify(config);
   if (process.env.VERCEL) {
     try {
-      const version = etag ? await writeVersion(etag, () => head(path)) : undefined;
+      const version = etag
+        ? await writeVersion(etag, () => head(path))
+        : undefined;
       if (version === null) throw stale();
       await put(path, data, {
         access: "private",
@@ -162,25 +167,76 @@ export function current(req: Request, s: Snapshot) {
   }
 }
 export async function authorize(req: Request, machine: boolean) {
-  const header = req.headers.get("authorization");
-  if (machine) {
-    const runner = process.env.TESTMATE_RUNNER_TOKEN;
-    if (
-      !header?.startsWith("Bearer ") ||
-      !equal(runner, header.slice(7)) ||
-      runner === process.env.TESTMATE_OPERATOR_TOKEN ||
-      runner === process.env.TESTMATE_ADMIN_TOKEN
-    )
-      throw new PolicyError("Runner access denied.", 401);
-    return { snapshot: await load(), role: "Developer" as Role };
-  }
-  if (header) throw new PolicyError("Sign in required.", 401);
-  origin(req);
+  const header = req.headers.get("authorization"),
+    key = req.headers.get("x-testmate-project") ?? "main";
+  const preview = req.headers.get("x-testmate-preview") || "";
+  if (!machine) {
+    if (header) throw new PolicyError("Sign in required.", 401);
+    origin(req);
+  } else if (!header?.startsWith("Bearer "))
+    throw new PolicyError("Runner access denied.", 401);
   const snapshot = await load(),
-    user = current(req, snapshot)?.user;
-  if (!user || user.id !== req.headers.get("x-testmate-user"))
+    c = snapshot.config,
+    { projects, rules, limits } = init(c);
+  const p = projects.find((v) => v.key === key),
+    user = machine ? undefined : current(req, snapshot)?.user;
+  if (!machine && (!user || user.id !== req.headers.get("x-testmate-user")))
     throw new PolicyError("Please sign in again.", 401);
-  return { snapshot, role: user.role, user };
+  const denied = () =>
+    new PolicyError(
+      "This project is unavailable. Select another project.",
+      403,
+    );
+  if (!p) throw denied();
+  const raw = p.settings ?? c;
+  let name = "Viewer";
+  if (machine) {
+    const token = header!.slice(7),
+      runner = process.env.TESTMATE_RUNNER_TOKEN;
+    const valid = p.runnerHash
+      ? equal(p.runnerHash, digest(token))
+      : key === "main" &&
+        equal(runner, token) &&
+        runner !== process.env.TESTMATE_OPERATOR_TOKEN &&
+        runner !== process.env.TESTMATE_ADMIN_TOKEN;
+    if (!valid || preview) throw new PolicyError("Runner access denied.", 401);
+  } else if (user) {
+    name = assigned(p, user);
+    if (!name) throw denied();
+    if (preview) {
+      if (user.role !== "Team Admin" || !rules.some((r) => r.name === preview))
+        throw denied();
+      name = preview;
+    }
+  }
+  if (
+    p.status !== "Active" &&
+    !(
+      machine && /\/(update|publish|heartbeat)$/.test(new URL(req.url).pathname)
+    )
+  )
+    throw denied();
+  const allowed = rights(
+    rules,
+    name,
+    key === "main" &&
+      !preview &&
+      !Object.hasOwn(p.assignments, user?.id ?? "") &&
+      !!user?.legacySuiteAccess,
+  );
+  const config = {
+    ...raw,
+    scoped: key !== "main",
+    rights: allowed,
+    max: Math.min(raw.max, limits.max),
+    days: Math.min(raw.days, limits.days),
+    paused: raw.paused || limits.paused,
+    revision: c.revision,
+  };
+  const role: Role =
+    roles.find((r) => r === name) ??
+    (allowed.includes("run") ? "Developer" : "Viewer");
+  return { snapshot, role, user, key, config, raw, allowed, preview, name };
 }
 export function publicUser(m: Account) {
   const { id, name, email, role, disabled, lastLogin, legacySuiteAccess } = m;
@@ -196,8 +252,10 @@ export function publicUser(m: Account) {
     invitedUntil: m.link?.purpose === "activate" ? m.link.until : undefined,
   };
 }
-export function visible(c: Private, role: Role): Config {
+export function visible(c: Config, role: Role): Config {
   const {
+    rights,
+    scoped,
     revision,
     paused,
     max,
@@ -212,6 +270,8 @@ export function visible(c: Private, role: Role): Config {
     syncRequested,
   } = c;
   return {
+    rights,
+    scoped,
     revision,
     paused,
     max,
@@ -283,13 +343,11 @@ function toggle(list: string[], key: string, enabled: boolean) {
 }
 export async function modify(
   s: Snapshot,
-  role: Role,
   b: Record<string, unknown>,
   machine = false,
-  legacy = false,
+  c: Config,
+  allowed: Grant[],
 ) {
-  const c = s.config;
-
   if (machine) {
     check(
       b.kind === "inventory" &&
@@ -314,12 +372,20 @@ export async function modify(
     c.synced = Date.now();
     c.source = text(b.source, 64);
   } else {
-    if (
-      role !== "Team Admin" &&
-      !(manages(role, legacy) && ["sync", "suite"].includes(String(b.kind))) &&
-      !(leads(role) && ["environment", "runner"].includes(String(b.kind)))
-    )
+    const grant =
+      b.kind === "sync"
+        ? "suite"
+        : b.kind === "policies" || b.kind === "retention"
+          ? "policy"
+          : b.kind;
+    if (!allowed.includes(grant as Grant))
       throw new PolicyError("Insufficient permissions.", 403);
+    const { limits } = init(s.config);
+    if (
+      (b.kind === "policies" && Number(b.max) > limits.max) ||
+      (b.kind === "retention" && Number(b.days) > limits.days)
+    )
+      throw new PolicyError("Exceeds workspace limits.", 403);
     switch (b.kind) {
       case "sync":
         c.syncRequested = Date.now();
@@ -357,6 +423,6 @@ export async function modify(
         throw new PolicyError("Unknown change.");
     }
   }
-  await persist(s, machine ? c.revision : Number(b.revision));
-  return { revision: c.revision };
+  await persist(s, machine ? s.config.revision : Number(b.revision));
+  return { revision: s.config.revision };
 }
