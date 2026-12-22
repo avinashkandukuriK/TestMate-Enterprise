@@ -9,6 +9,7 @@ test("claims once, rejects stale leases and retains only ten days", t => {
   const request = { grep: "@reference" };
   assert.equal(enqueue(db, id, request).status, "QUEUED");
   assert.equal(enqueue(db, id, request), undefined);
+  expire(db, Date.now(), retentionMs - 86400000);
   const job = claim(db);
   assert.deepEqual(job.request, request);
   assert.equal(claim(db), null);

@@ -16,8 +16,8 @@ export function openQueue(file: string) {
   return db;
 }
 
-export function expire(db: DatabaseSync, now = Date.now()) {
-  db.prepare("DELETE FROM runs WHERE created_at <= ?").run(now - retentionMs);
+export function expire(db: DatabaseSync, now = Date.now(), retention = retentionMs) {
+  db.prepare("DELETE FROM runs WHERE created_at <= ?").run(now - retention);
   // Do not automatically replay tests with possible side effects.
   db.prepare(`UPDATE runs SET status='INTERRUPTED', lease=NULL, updated_at=?
     WHERE (status='RUNNING' AND updated_at <= ?)

@@ -1,4 +1,4 @@
-import { get, put, BlobPreconditionFailedError } from "@vercel/blob";
+import { get, head, put, BlobNotFoundError, BlobPreconditionFailedError } from "@vercel/blob";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +10,13 @@ const day = 86400000;
 
 // For a small queue, commit the SQLite snapshot only if no other invocation changed it.
 async function snapshot<T>(action: Operation<T>) {
+  // Read the storage version before the content. A concurrent write will invalidate our commit.
+  const version = await head(fileName).catch(error => {
+    if (error instanceof BlobNotFoundError) return null;
+    throw error;
+  });
   const source = await get(fileName, { access: "private", useCache: false });
+  if (!!source !== !!version) throw new Error("Snapshot changed during read");
   if (source && source.statusCode !== 200) throw new Error("Unexpected snapshot response");
   const dir = mkdtempSync(join(tmpdir(), "testmate-"));
   const file = join(dir, "queue.sqlite");
@@ -21,7 +27,7 @@ async function snapshot<T>(action: Operation<T>) {
     let ttlDays: number;
     try {
       // Blob TTL is in whole days. Leave a one-day margin at the retention boundary.
-      expire(db, Date.now() + day);
+      expire(db, Date.now(), retentionMs - day);
       result = action(db);
       if (db.prepare("SELECT total_changes() AS n").get()?.n === 0) return result;
       const oldest = db.prepare("SELECT min(created_at) AS oldest FROM runs").get()?.oldest;
@@ -32,7 +38,7 @@ async function snapshot<T>(action: Operation<T>) {
     }
     await put(fileName, readFileSync(file), {
       access: "private", addRandomSuffix: false, ttlDays,
-      ...(source ? { allowOverwrite: true, ifMatch: source.blob.etag } : { allowOverwrite: false }),
+      ...(version ? { allowOverwrite: true, ifMatch: version.etag } : { allowOverwrite: false }),
     });
     return result;
   } finally {
