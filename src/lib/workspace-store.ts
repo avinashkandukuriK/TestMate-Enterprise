@@ -1,4 +1,5 @@
-import { get, put, BlobPreconditionFailedError } from "@vercel/blob";
+import { writeVersion } from "./blob-version";
+import { get, head, put, BlobPreconditionFailedError } from "@vercel/blob";
 import { mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { createHash, timingSafeEqual, randomUUID } from "node:crypto";
@@ -83,12 +84,14 @@ export async function persist(
   const data = JSON.stringify(config);
   if (process.env.VERCEL) {
     try {
+      const version = etag ? await writeVersion(etag, () => head(path)) : undefined;
+      if (version === null) throw stale();
       await put(path, data, {
         access: "private",
         addRandomSuffix: false,
         contentType: "application/json",
-        ...(etag
-          ? { allowOverwrite: true, ifMatch: etag }
+        ...(version
+          ? { allowOverwrite: true, ifMatch: version }
           : { allowOverwrite: false }),
       });
     } catch (e) {
