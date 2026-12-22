@@ -17,7 +17,12 @@ export async function cleanupReports() {
       await unlink(join(dir, file)).catch(() => {});
   }
 }
-export async function saveReport(id: string, created: number, html: string) {
+export async function saveReport(
+  id: string,
+  created: number,
+  html: string,
+  retention = 10,
+) {
   if (typeof html !== "string" || html.length > 4000000)
     throw Error("Report exceeds limit");
   const data = Buffer.from(html, "base64");
@@ -26,7 +31,7 @@ export async function saveReport(id: string, created: number, html: string) {
     throw Error("Expected HTML");
   const days = Math.floor((created + retentionMs - Date.now() - 60000) / day);
   if (days < 1) throw Error("Expired");
-  const expires = Date.now() + days * day;
+  const expires = Math.min(created + retention * day, Date.now() + days * day);
   if (process.env.VERCEL) {
     await put("testmate/reports/" + id + ".gz", data, {
       access: "private",

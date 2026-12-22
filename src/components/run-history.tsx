@@ -1,4 +1,5 @@
 "use client";
+import { blocked } from "@/lib/policy";
 import { useState, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -17,6 +18,7 @@ import {
   complete,
   statusOf,
 } from "./metrics";
+import { tagOf } from "@/lib/policy";
 import { projects, suites, profiles } from "@/lib/portal-data";
 import { ReportButtons } from "./report-buttons";
 
@@ -27,7 +29,7 @@ function RunTable({
   rows: Run[];
   compact?: boolean;
 }) {
-  const { date, launch } = usePortal();
+  const { date, launch, role, config } = usePortal();
   return (
     <div className="scroll historyTable">
       <table>
@@ -84,12 +86,20 @@ function RunTable({
                     <td>
                       <div className="tools">
                         {complete(r) && <ReportButtons run={r} small />}
-                        <button
-                          className="link"
-                          onClick={() => launch(r.request)}
-                        >
-                          Run again
-                        </button>
+                        {role !== "Viewer" && (
+                          <button
+                            disabled={!!blocked(config, r.request, role)}
+                            title={
+                              blocked(config, r.request, role) ||
+                              "Review settings before submitting"
+                            }
+                            className="link"
+                            onClick={() => launch(r.request)}
+                          >
+                            {" "}
+                            Run again
+                          </button>
+                        )}
                       </div>
                     </td>
                   </>
@@ -136,7 +146,7 @@ export function RunHistory({ compact = false }: { compact?: boolean }) {
 }
 function Workspace({ compact }: { compact: boolean }) {
   const params = useSearchParams();
-  const { runs, connected, now, display, launch } = usePortal();
+  const { runs, connected, now, display, launch, role, config } = usePortal();
   const [order, sort] = useState(params.get("sort") || "new");
   const [query, setQuery] = useState(params.get("q") || "");
   const get = (k: string) => params.get(k) || "";
@@ -170,7 +180,7 @@ function Workspace({ compact }: { compact: boolean }) {
       (days === 10 || keys.includes(date.format(r.created_at))) &&
       (!get("env") || get("env") === r.request.environment) &&
       (!get("project") || r.request.project === get("project")) &&
-      (!get("suite") || get("suite") === r.request.grep) &&
+      (!get("suite") || tagOf(get("suite")) === tagOf(r.request.grep)) &&
       [
         r.request.grep,
         r.id,
@@ -256,7 +266,9 @@ function Workspace({ compact }: { compact: boolean }) {
         change={(v) => apply("suite", v)}
         options={[
           ["", "All suites"],
-          ...suites.map<[string, string]>((s) => [s.tag, s.name]),
+          ...suites
+            .filter((s) => s.tag !== "@web")
+            .map<[string, string]>((s) => [s.tag, s.name]),
         ]}
       />
       {!compact && (
@@ -402,9 +414,15 @@ function Workspace({ compact }: { compact: boolean }) {
               ? "No executions match these filters"
               : "No executions yet"}
           </h2>
-          <button className="primary" onClick={() => launch()}>
-            Configure a run
-          </button>
+          {role !== "Viewer" && (
+            <button
+              className="primary"
+              disabled={config.paused}
+              onClick={() => launch()}
+            >
+              Configure a run
+            </button>
+          )}
         </section>
       ) : (
         <>

@@ -45,7 +45,7 @@ const catalog: Record<string, [string, string, BrowserProject]> = {
   "@smoke": [
     "Smoke",
     "Check essential sign-in, checkout and API staging paths.",
-    "chromium",
+    "all",
   ],
   "@negative": [
     "Negative cases",

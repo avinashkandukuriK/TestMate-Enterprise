@@ -19,6 +19,7 @@ export function openQueue(file: string) {
     const columns = db.prepare("PRAGMA table_info(runs)").all();
     for (const field of [
       "number INTEGER",
+      "targets TEXT",
       "started INTEGER",
       "runner TEXT",
       "report TEXT",
@@ -33,6 +34,10 @@ export function openQueue(file: string) {
       UPDATE runs SET number=max(COALESCE((SELECT max(number) FROM runs),1000)+1,
           NEW.created_at) WHERE id=NEW.id;
     END;`);
+    const agentFields = db.prepare("PRAGMA table_info(agents)").all();
+    for (const field of ["version", "projects"])
+      if (!agentFields.some((c) => c.name === field))
+        db.exec("ALTER TABLE agents ADD COLUMN " + field + " TEXT");
     const legacy = db
       .prepare(
         "SELECT id,created_at FROM runs WHERE number IS NULL ORDER BY created_at,rowid",
@@ -73,25 +78,53 @@ export function enqueue(
   db: DatabaseSync,
   id: string,
   request: ExecutionRequest,
+  targets: string | null = null,
 ) {
   const now = Date.now();
   return db
     .prepare(
-      `INSERT INTO runs(id, request, created_at, updated_at)
-    VALUES (?,?,?,?) ON CONFLICT DO NOTHING RETURNING id, status`,
+      `INSERT INTO runs(id, request, created_at, updated_at,targets)
+    VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id, status`,
     )
-    .get(id, JSON.stringify(request), now, now);
+    .get(id, JSON.stringify(request), now, now, targets);
 }
 
-export function claim(db: DatabaseSync, name: string | null = null) {
+export function claim(
+  db: DatabaseSync,
+  name: string | null = null,
+  targets = false,
+  projects: string[] = [],
+) {
   const job = db
     .prepare(
       `UPDATE runs SET status='RUNNING', lease=?, updated_at=?, started=?, runner=?
-    WHERE id = (SELECT id FROM runs WHERE status='QUEUED' ORDER BY created_at, rowid LIMIT 1)
-    RETURNING id, request, lease`,
+    WHERE id = (SELECT id FROM runs WHERE status='QUEUED' AND (targets IS NULL OR ?=1)
+ AND (?='[]' OR json_extract(request,'$.project') IN (SELECT value FROM json_each(?)) OR
+ (json_extract(request,'$.project')='all' AND ?=1))
+ ORDER BY created_at, rowid LIMIT 1)
+    RETURNING id, request, lease,targets`,
     )
-    .get(crypto.randomUUID(), Date.now(), Date.now(), name);
-  return job ? { ...job, request: JSON.parse(String(job.request)) } : null;
+    .get(
+      crypto.randomUUID(),
+      Date.now(),
+      Date.now(),
+      name,
+      Number(targets),
+      JSON.stringify(projects),
+      JSON.stringify(projects),
+      Number(
+        ["api", "chromium", "firefox", "webkit", "mobile-chrome"].every((p) =>
+          projects.includes(p),
+        ),
+      ),
+    );
+  return job
+    ? {
+        ...job,
+        targets: job.targets ? JSON.parse(String(job.targets)) : null,
+        request: JSON.parse(String(job.request)),
+      }
+    : null;
 }
 
 export function history(
@@ -217,13 +250,22 @@ export function update(
     );
 }
 
-export function ping(db: DatabaseSync, name: string, os: string) {
+export function ping(
+  db: DatabaseSync,
+  name: string,
+  os: string,
+  version = "",
+  projects: string[] = [],
+) {
   db.prepare(
-    "INSERT INTO agents VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET seen=excluded.seen,os=excluded.os",
-  ).run(name, os, Date.now());
+    "INSERT INTO agents(name,os,seen,version,projects) VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET seen=excluded.seen,os=excluded.os,version=excluded.version,projects=excluded.projects",
+  ).run(name, os, Date.now(), version, JSON.stringify(projects));
 }
 export function agents(db: DatabaseSync) {
-  return db.prepare("SELECT * FROM agents ORDER BY seen DESC").all();
+  return db
+    .prepare("SELECT * FROM agents ORDER BY seen DESC")
+    .all()
+    .map((a) => ({ ...a, projects: JSON.parse(String(a.projects || "[]")) }));
 }
 export function reportJob(db: DatabaseSync, id: string, lease: string) {
   return db

@@ -3,12 +3,12 @@ import { useState, type ReactNode } from "react";
 import { Check, Copy, LockKeyhole, Monitor, ShieldCheck } from "lucide-react";
 import { usePortal } from "./portal-shell";
 import {
-  browserProjects,
   environments,
   type ExecutionRequest,
   type BrowserProject,
   type TestEnvironment,
 } from "@/lib/execution-contract";
+import { active, choices, limit, normalize } from "@/lib/policy";
 import { suites, projects, setSuite, setProject } from "@/lib/portal-data";
 
 export function Heading({
@@ -105,12 +105,15 @@ export function Connection({ description }: { description: string }) {
   );
 }
 export function Fields({
-  value: v,
-  onChange: set,
+  value: request,
+  onChange,
 }: {
   value: ExecutionRequest;
   onChange: (value: ExecutionRequest) => void;
 }) {
+  const { config } = usePortal();
+  const v = normalize(config, request);
+  const set = (next: ExecutionRequest) => onChange(normalize(config, next));
   return (
     <>
       <label>
@@ -119,11 +122,17 @@ export function Fields({
           value={v.grep}
           onChange={(e) => set(setSuite(v, e.target.value))}
         >
-          {suites.map((s) => (
-            <option key={s.tag} value={s.tag}>
-              {s.name} ({s.tag})
-            </option>
-          ))}
+          {suites
+            .filter(
+              (s) =>
+                s.tag !== "@web" &&
+                choices(config, v.environment, s.tag).length,
+            )
+            .map((s) => (
+              <option key={s.tag} value={s.tag}>
+                {s.name} ({s.tag})
+              </option>
+            ))}
         </select>
       </label>
       <div className="pair">
@@ -135,11 +144,13 @@ export function Fields({
               set({ ...v, environment: e.target.value as TestEnvironment })
             }
           >
-            {environments.map((key) => (
-              <option value={key} key={key}>
-                {key.toUpperCase()}
-              </option>
-            ))}
+            {environments
+              .filter((key) => active(config.profiles[key]))
+              .map((key) => (
+                <option value={key} key={key}>
+                  {key.toUpperCase()}
+                </option>
+              ))}
           </select>
         </label>
         {v.grep !== "@api" && (
@@ -151,17 +162,11 @@ export function Fields({
                 set(setProject(v, e.target.value as BrowserProject))
               }
             >
-              {browserProjects
-                .filter(
-                  (key) =>
-                    key !== "api" ||
-                    ["@negative", "@smoke", "@regression"].includes(v.grep),
-                )
-                .map((key) => (
-                  <option key={key} value={key}>
-                    {projects[key]}
-                  </option>
-                ))}
+              {choices(config, v.environment, v.grep).map((key) => (
+                <option key={key} value={key}>
+                  {projects[key]}
+                </option>
+              ))}
             </select>
           </label>
         )}
@@ -173,7 +178,7 @@ export function Fields({
             value={v.workers}
             onChange={(e) => set({ ...v, workers: Number(e.target.value) })}
           >
-            {Array.from({ length: 8 }, (_, i) => (
+            {Array.from({ length: limit(config, v.environment) }, (_, i) => (
               <option key={i}>{i + 1}</option>
             ))}
           </select>

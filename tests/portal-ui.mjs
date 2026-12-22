@@ -11,6 +11,7 @@ import next from "next";
 const dir = mkdtempSync(join(tmpdir(), "testmate-ui-"));
 process.env.TESTMATE_LOCAL_DIR = dir;
 const operator = (process.env.TESTMATE_OPERATOR_TOKEN = randomUUID());
+const admin = (process.env.TESTMATE_ADMIN_TOKEN = randomUUID());
 const runner = (process.env.TESTMATE_RUNNER_TOKEN = randomUUID());
 if (process.env.VERCEL)
   throw new Error("Only run against the local test queue");
@@ -64,7 +65,7 @@ try {
     ).toBeTruthy();
   };
   const auth = async (token) => {
-    await label("Operator token").fill(token);
+    await label("Access key or token").fill(token);
     await page
       .getByRole("dialog")
       .getByRole("button", { name: "Connect", exact: true })
@@ -79,15 +80,24 @@ try {
     await expect(page.getByRole("dialog")).toContainText("Access denied");
     await auth(operator);
     await expect(button("Disconnect")).toBeVisible();
-    await go("Settings");
-    await label("Environment").selectOption("dev");
+    await button("Personal preferences").click();
+    await page
+      .getByRole("dialog")
+      .getByRole("combobox", { name: "Environment", exact: true })
+      .selectOption("dev");
     await label("Parallel workers").selectOption("3");
     await page.getByRole("switch").uncheck();
     await button("Save defaults").click();
     await page.reload();
-    await expect(label("Environment")).toHaveValue("dev");
+    await button("Personal preferences").click();
+    await expect(
+      page
+        .getByRole("dialog")
+        .getByRole("combobox", { name: "Environment", exact: true }),
+    ).toHaveValue("dev");
     await button("Restore defaults").click();
-    await button("Connect with token").click();
+    await button("Close").click();
+    await button("Connect").click();
     await auth(operator);
     await go("Test Suites", "Test suites");
     await button("Run API contracts").click();
@@ -95,7 +105,11 @@ try {
     await button("Close").click();
     await go("Environments");
     await button("Run on STAGE").click();
-    await expect(label("Environment")).toHaveValue("stage");
+    await expect(
+      page
+        .getByRole("dialog")
+        .getByRole("combobox", { name: "Environment", exact: true }),
+    ).toHaveValue("stage");
     await label("Test suite").selectOption("@api");
     await label("Execution name").fill("invalid label");
     await expect(button("Run tests")).toBeDisabled();
@@ -192,7 +206,9 @@ try {
     await button("Close").click();
     await go("Runners");
     await expect(page.getByText("Online", { exact: true })).toBeVisible();
+    await button("Setup guide").click();
     await button("Copy agent command").click();
+    await button("Close").click();
     await go("Dashboard");
     await snap("phase-dashboard");
     await go("Executions");
@@ -225,6 +241,137 @@ try {
     expect(
       await page.evaluate(() => JSON.stringify(localStorage)),
     ).not.toContain(operator);
+    await page.setViewportSize({ width: 1440, height: 950 });
+    const settings = async (change, token = admin, status = 200) => {
+      const { workspace } = await post("history", {}, admin);
+      return post(
+        "settings",
+        { revision: workspace.revision, ...change },
+        token,
+        status,
+      );
+    };
+    const run = { ...job.request, id: randomUUID() };
+    const policy = { kind: "policies", paused: true, max: 2 };
+    await settings(policy, operator, 403);
+    await settings(policy);
+    await post("enqueue", run, operator, 403);
+    await settings({ ...policy, paused: false });
+    await post("enqueue", { ...run, workers: 3 }, operator, 403);
+    const person = {
+      name: "Sample tester",
+      email: "sample@example.com",
+      role: "Viewer",
+      disabled: false,
+      kind: "member",
+    };
+    const { key } = await settings(person);
+    await post("enqueue", run, key, 403);
+    const read = await post("history", {}, key);
+    expect(read.role).toBe("Viewer");
+    expect(read.workspace.members).toHaveLength(0);
+    const { workspace } = await post("history", {}, admin);
+    const member = workspace.members[0];
+    expect(member.digest).toBeUndefined();
+    await button("Connect").click();
+    await auth(key);
+    await expect(button("Disconnect")).toBeVisible();
+    await expect(button("New execution")).toHaveCount(0);
+    await expect(button("Run again")).toHaveCount(0);
+    await go("Settings");
+    await expect(page.getByText("Team Admin access required")).toBeVisible();
+    await button("Disconnect").click();
+    await settings({ ...person, id: member.id, disabled: true });
+    await post("history", {}, key, 401);
+    await post("inventory", {
+      kind: "inventory",
+      source: agent.name,
+      cases: [{ name: "Test discovery", tags: ["@api"], projects: ["api"] }],
+    });
+    await button("Connect").click();
+    await auth(admin);
+    await expect(button("Disconnect")).toBeVisible();
+    await go("Settings");
+    await snap("team-admin");
+    await button("Invite member").click();
+    await label("Full name").fill("Demo account");
+    await label("Email").fill("demo@example.com");
+    await button("Create invitation").click();
+    await expect(button("Copy member key")).toBeVisible();
+    await button("Done").click();
+    await expect(page.getByText("Demo account")).toBeVisible();
+    await button("Roles & permissions").click();
+    await button("Execution policies").click();
+    await page.getByRole("switch", { name: "Pause new runs" }).click();
+    await button("Pause executions").click();
+    await expect(button("New execution")).toBeDisabled();
+    await page.getByRole("switch", { name: "Pause new runs" }).click();
+    await button("Resume executions").click();
+    await expect(button("New execution")).toBeEnabled();
+    await button("Reporting & retention").click();
+    await go("Test Suites", "Test suites");
+    await label("Search suites").fill("Test discovery");
+    await button("API contracts").click();
+    await expect(page.getByText("Test discovery")).toBeVisible();
+    await button("Close").click();
+    await button("Reset").click();
+    await snap("team-suites");
+    await page.getByRole("switch", { name: "API contracts" }).click();
+    await button("Disable suite").click();
+    await expect(
+      page.getByRole("switch", { name: "API contracts" }),
+    ).not.toBeChecked();
+    await post("enqueue", run, operator, 403);
+    await page.getByRole("switch", { name: "API contracts" }).click();
+    await button("Enable suite").click();
+    await expect(
+      page.getByRole("switch", { name: "API contracts" }),
+    ).toBeChecked();
+    await go("Environments");
+    await page.getByRole("switch", { name: "QA", exact: true }).click();
+    await button("Disable environment").click();
+    await expect(
+      page.getByRole("switch", { name: "QA", exact: true }),
+    ).not.toBeChecked();
+    await post("enqueue", { ...run, environment: "qa" }, operator, 403);
+    await page
+      .locator("section")
+      .filter({ hasText: "Staging" })
+      .getByText("Edit", { exact: true })
+      .click();
+    await page
+      .getByRole("combobox", { name: "Allowed tests" })
+      .selectOption("API");
+    await page
+      .getByRole("combobox", { name: "Maximum workers" })
+      .selectOption("2");
+    await button("Save changes").click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await post(
+      "enqueue",
+      { ...run, grep: "@smoke", project: "chromium" },
+      operator,
+      403,
+    );
+    await snap("team-environments");
+    await go("Runners");
+    await page.getByRole("switch", { name: agent.name }).click();
+    await button("Pause runner").click();
+    await expect(
+      page.getByRole("switch", { name: agent.name }),
+    ).not.toBeChecked();
+    await post("enqueue", run, operator, 202);
+    expect((await post("claim", { agent })).job).toBeNull();
+    await snap("team-runners");
+    await page.getByRole("switch", { name: agent.name }).click();
+    await button("Resume runner").click();
+    await expect(page.getByRole("switch", { name: agent.name })).toBeChecked();
+    expect((await post("claim", { agent })).job.id).toBe(run.id);
+    await page.setViewportSize({ width: 375, height: 812 });
+    for (const name of ["Settings", "Test Suites", "Environments", "Runners"]) {
+      await go(name, name === "Test Suites" ? "Test suites" : name);
+      await snap("admin-mobile-" + name.replace(" ", "-"));
+    }
     expect(errors).toEqual([]);
     console.log("Portal workflow passed on desktop, tablet and mobile");
   } catch (error) {

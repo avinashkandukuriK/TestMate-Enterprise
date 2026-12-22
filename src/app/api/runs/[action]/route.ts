@@ -1,4 +1,6 @@
-import { timingSafeEqual } from "node:crypto";
+import { authorize, modify, PolicyError, visible } from "@/lib/workspace-store";
+import { blocked } from "@/lib/policy";
+import { expire } from "@/lib/queue";
 import { withQueue } from "@/lib/database";
 import { parseExecutionRequest, remoteTags } from "@/lib/execution-contract";
 import {
@@ -30,32 +32,49 @@ export async function POST(
   context: { params: Promise<{ action: string }> },
 ) {
   const { action } = await context.params;
-  const operator =
-    action === "enqueue" || action === "history" || action === "report";
+  const machine = [
+    "claim",
+    "update",
+    "publish",
+    "heartbeat",
+    "inventory",
+  ].includes(action);
   if (
-    !operator &&
-    action !== "claim" &&
-    action !== "update" &&
-    action !== "publish"
+    !machine &&
+    !["history", "enqueue", "report", "settings"].includes(action)
   )
     return reply({ error: "Unknown action" }, 404);
-  const token = operator
-    ? process.env.TESTMATE_OPERATOR_TOKEN
-    : process.env.TESTMATE_RUNNER_TOKEN;
-  if (!token || token.length < 32)
-    return reply({ error: "Queue credentials are not configured." }, 503);
-  const expected = Buffer.from("Bearer " + token);
-  const actual = Buffer.from(request.headers.get("authorization") ?? "");
-  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
-    return reply({ error: "Access denied. Check your token." }, 401);
+  let access;
+  try {
+    access = await authorize(request, machine);
+    if (action === "settings" || action === "inventory") {
+      const body = await request.json();
+      if (!body || typeof body !== "object")
+        return reply({ error: "Invalid change" }, 400);
+      return reply(await modify(access.snapshot, access.role, body, machine));
+    }
+  } catch (e) {
+    return e instanceof PolicyError
+      ? reply({ error: e.message }, e.status)
+      : reply({ error: "Workspace unavailable." }, 503);
   }
-
+  const {
+    role,
+    snapshot: { config },
+  } = access;
+  const queue = <T>(
+    fn: (db: ReturnType<typeof import("@/lib/queue").openQueue>) => T,
+  ) =>
+    withQueue((db) => {
+      expire(db, Date.now(), config.days * 86400000);
+      return fn(db);
+    });
   if (action === "publish" || action === "report") {
     try {
       const { id, lease, html } = await request.json();
       if (!validId(id)) return reply({ error: "Invalid ID" }, 400);
       if (action === "report") {
-        const row = await withQueue((db) =>
+        const row = await queue((db) =>
           db
             .prepare(
               "SELECT expires FROM runs WHERE id=? AND report='Available'",
@@ -70,14 +89,12 @@ export async function POST(
           : reply({ error: "Report unavailable." }, 404);
       }
       if (!validId(lease)) return reply({ error: "Invalid lease" }, 400);
-      const job = await withQueue((db) => reportJob(db, id, lease));
+      const job = await queue((db) => reportJob(db, id, lease));
       if (!job) return reply({ error: "Invalid job" }, 409);
       const expires = html
-        ? await saveReport(id, Number(job.created_at), html)
+        ? await saveReport(id, Number(job.created_at), html, config.days)
         : null;
-      const saved = await withQueue((db) =>
-        finishReport(db, id, lease, expires),
-      );
+      const saved = await queue((db) => finishReport(db, id, lease, expires));
       return saved
         ? reply(saved)
         : reply({ error: "Report already finalized." }, 409);
@@ -96,13 +113,21 @@ export async function POST(
       return reply({ error: "Invalid history request" }, 400);
     }
   }
-  let agent: { name: string; os: string } | undefined;
+  let agent:
+    | {
+        name: string;
+        os: string;
+        version: string;
+        projects: string[];
+        targets: boolean;
+      }
+    | undefined;
   let input:
     | { id: string; data: ReturnType<typeof parseExecutionRequest> }
     | ReturnType<typeof parseUpdate>
     | undefined;
   try {
-    if (action === "claim" || action === "update") {
+    if (action === "heartbeat" || action === "claim" || action === "update") {
       const body = await request.json();
       if (
         body.agent &&
@@ -110,7 +135,19 @@ export async function POST(
         /^[\w.-]{1,64}$/.test(body.agent.name) &&
         typeof body.agent.os === "string"
       )
-        agent = { name: body.agent.name, os: body.agent.os.slice(0, 40) };
+        agent = {
+          name: body.agent.name,
+          os: body.agent.os.slice(0, 40),
+          version: String(body.agent.version || "").slice(0, 25),
+          projects: Array.isArray(body.agent.projects)
+            ? body.agent.projects
+                .filter((p: unknown) => typeof p === "string" && p.length < 25)
+                .slice(0, 8)
+            : [],
+          targets: body.agent.targets === true,
+        };
+      if (!agent && action !== "update")
+        return reply({ error: "Named agent required." }, 400);
       if (action === "update") input = parseUpdate(body);
     } else if (action === "enqueue") {
       const body = await request.json();
@@ -125,6 +162,8 @@ export async function POST(
           400,
         );
       }
+      const reason = blocked(config, data, role);
+      if (reason) return reply({ error: reason }, 403);
       input = { id: body.id as string, data };
     }
   } catch {
@@ -132,9 +171,18 @@ export async function POST(
   }
 
   try {
-    return await withQueue((db) => {
-      if (agent) ping(db, agent.name, agent.os);
-      if (action === "claim") return reply({ job: claim(db, agent?.name) });
+    return await queue((db) => {
+      if (agent) ping(db, agent.name, agent.os, agent.version, agent.projects);
+      if (action === "heartbeat") return reply({ ok: true });
+      if (action === "claim" && agent) {
+        const sync = config.syncRequested;
+        if (config.stopped.includes(agent.name))
+          return reply({ job: null, sync });
+        return reply({
+          job: claim(db, agent.name, agent.targets, agent.projects),
+          sync,
+        });
+      }
       if (action === "history")
         return reply({
           ...(detail !== undefined
@@ -147,11 +195,23 @@ export async function POST(
               ? historyPage(db, cursor)
               : { runs: history(db) }),
           agents: agents(db),
+          ...(cursor === Number.MAX_SAFE_INTEGER ||
+          (cursor === undefined && detail === undefined)
+            ? { workspace: visible(config, role), role }
+            : {}),
           now: Date.now(),
         });
       if (input && "data" in input) {
+        const profile = config.profiles[input.data.environment];
         const job =
-          enqueue(db, input.id, input.data) ??
+          enqueue(
+            db,
+            input.id,
+            input.data,
+            profile.url || profile.api
+              ? JSON.stringify({ url: profile.url, api: profile.api })
+              : null,
+          ) ??
           db
             .prepare("SELECT id,status FROM runs WHERE id=? AND request=?")
             .get(input.id, JSON.stringify(input.data));

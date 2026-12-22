@@ -10,12 +10,16 @@ import {
 import { usePortal } from "@/components/portal-shell";
 import { Fields, CopyText } from "@/components/ui";
 import { useEffect, useRef } from "react";
+import { blocked, normalize, kind, choices } from "@/lib/policy";
+import { suites } from "@/lib/portal-data";
 import { previewCommand } from "@/lib/execution-contract";
 
 export function Drawer() {
   const {
     draft,
-    online,
+    config,
+    role,
+    available,
     setDrawer,
     defaults,
     prepare,
@@ -27,7 +31,28 @@ export function Drawer() {
     notice,
     selected,
   } = usePortal();
-  const { command, error } = previewCommand(draft);
+  const preview = previewCommand(draft);
+  const error = preview.error || blocked(config, draft, role);
+  const command = error ? null : preview.command;
+  const online = available.some((a) =>
+    !a.projects?.length || draft.project === "all"
+      ? !a.projects?.length || a.projects.length >= 5
+      : a.projects.includes(draft.project),
+  );
+  const typeOptions = suites
+    .flatMap((s) =>
+      choices(config, draft.environment, s.tag).map((project) => ({
+        tag: s.tag,
+        project,
+        type:
+          project === "api"
+            ? "API"
+            : project === "all" && kind(s.tag) === "Combined"
+              ? "Combined"
+              : "UI",
+      })),
+    )
+    .filter((t, i, a) => a.findIndex((v) => v.type === t.type) === i);
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
@@ -51,7 +76,7 @@ export function Drawer() {
           <button
             className="link"
             disabled={sending}
-            onClick={() => prepare(defaults)}
+            onClick={() => prepare(normalize(config, defaults))}
           >
             <RotateCcw />
             Reset
@@ -84,34 +109,34 @@ export function Drawer() {
               <select
                 value={
                   draft.project === "api"
-                    ? "api"
-                    : draft.project === "all" &&
-                        !["@ui", "@reference", "@web"].includes(draft.grep)
-                      ? "combined"
-                      : "ui"
+                    ? "API"
+                    : draft.project === "all" && kind(draft.grep) === "Combined"
+                      ? "Combined"
+                      : "UI"
                 }
-                onChange={(e) =>
-                  prepare({
-                    ...draft,
-                    ...(e.target.value === "api"
-                      ? { project: "api", grep: "@api" }
-                      : e.target.value === "combined"
-                        ? { project: "all", grep: "@regression" }
-                        : { project: "chromium", grep: "@ui" }),
-                  })
-                }
+                onChange={(e) => {
+                  const option = typeOptions.find(
+                    (t) => t.type === e.target.value,
+                  );
+                  if (option)
+                    prepare({
+                      ...draft,
+                      grep: option.tag,
+                      project: option.project,
+                    });
+                }}
               >
-                <option value="ui">UI</option>
-                <option value="api">API</option>
-                <option value="combined">Combined</option>
+                {typeOptions.map((t) => (
+                  <option key={t.type}>{t.type}</option>
+                ))}
               </select>
             </label>
             <Fields value={draft} onChange={prepare} />
           </fieldset>
           {connected && !online && (
             <p className="hint">
-              No runner online. This run will wait in the queue for up to one
-              hour.
+              No compatible idle runner. This run will wait in the queue for up
+              to one hour.
             </p>
           )}
           {(error || notice) && (

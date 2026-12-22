@@ -1,4 +1,5 @@
 "use client";
+import { blocked } from "@/lib/policy";
 import { useState, use } from "react";
 import Link from "next/link";
 import { usePortal, type Run } from "@/components/portal-shell";
@@ -128,7 +129,7 @@ const tabs = [
   "Configuration",
 ];
 function Detail({ run: r }: { run: Run }) {
-  const { date, launch } = usePortal();
+  const { date, launch, role, config } = usePortal();
   const [tab, select] = useState(0),
     [filter, setFilter] = useState("All");
   const a = stats([r]),
@@ -152,9 +153,19 @@ function Detail({ run: r }: { run: Run }) {
         </div>
         <div className="tools">
           <Refresh />
-          <button className="secondary" onClick={() => launch(v)}>
-            Run again
-          </button>
+          {role !== "Viewer" && (
+            <button
+              disabled={!!blocked(config, v, role)}
+              title={
+                blocked(config, v, role) || "Review settings before submitting"
+              }
+              className="secondary"
+              onClick={() => launch(v)}
+            >
+              {" "}
+              Run again
+            </button>
+          )}
           {tab !== 3 && <ReportButtons run={r} />}
         </div>
       </div>

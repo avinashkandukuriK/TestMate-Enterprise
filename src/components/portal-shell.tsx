@@ -29,8 +29,18 @@ import {
 } from "@/lib/portal-data";
 import type { ExecutionRequest } from "@/lib/execution-contract";
 
+import { standard, normalize, type Role } from "@/lib/policy";
+import { Preferences } from "./preferences";
+import { Sheet } from "./management";
+import { UserRound } from "lucide-react";
 import { Drawer } from "./drawer";
-export type Agent = { name: string; os: string; seen: number };
+export type Agent = {
+  name: string;
+  os: string;
+  seen: number;
+  version?: string;
+  projects: string[];
+};
 export type Run = {
   counts?: { total: number; passed: number; skipped: number };
   number: number;
@@ -92,7 +102,11 @@ function useWorkspace(show: () => void, close: () => void) {
       timeStyle: "short",
     });
   }
+  const [config, configure] = useState(standard);
+  const [role, setRole] = useState<Role>("Developer");
+  const [personal, personalize] = useState(false);
   const [draft, setDraft] = useState(initial);
+  const [hasPersonal, markPersonal] = useState(false);
   const [defaults, setDefaults] = useState(initial);
   const [runs, setRuns] = useState<Run[]>([]);
   const [connected, setConnected] = useState(false);
@@ -118,6 +132,9 @@ function useWorkspace(show: () => void, close: () => void) {
       } catch {}
       setNow(Date.now());
       const saved = loadDefaults();
+      try {
+        markPersonal(!!localStorage.getItem(preferenceKey));
+      } catch {}
       setDefaults(saved);
       setDraft(saved);
     }, 0);
@@ -126,6 +143,7 @@ function useWorkspace(show: () => void, close: () => void) {
   function save(values: ExecutionRequest) {
     const data = { ...values, executionId: values.grep.slice(1) };
     localStorage.setItem(preferenceKey, JSON.stringify(data));
+    markPersonal(true);
     setDefaults(data);
     setDraft(data);
     setNotice("");
@@ -137,8 +155,23 @@ function useWorkspace(show: () => void, close: () => void) {
     setQueued("");
   }
   function launch(values = defaults) {
+    if (role === "Viewer" || config.paused) {
+      setError(
+        role === "Viewer"
+          ? "Your role is view only."
+          : "New executions are paused.",
+      );
+      return;
+    }
+    const fromDefaults = values === defaults;
+    if (fromDefaults)
+      values = {
+        ...values,
+        environment: hasPersonal ? defaults.environment : config.defaultEnv,
+      };
+    values = normalize(config, values);
     prepare(
-      values === defaults
+      fromDefaults
         ? {
             ...values,
             executionId:
@@ -159,6 +192,9 @@ function useWorkspace(show: () => void, close: () => void) {
     setConnected(false);
     setRuns([]);
     setAgents([]);
+    configure(standard());
+    setRole("Developer");
+    personalize(false);
     setDrawer(false);
     setDraft(defaults);
     setError("");
@@ -202,6 +238,10 @@ function useWorkspace(show: () => void, close: () => void) {
       token.current = value;
       setRuns(data.runs);
       setAgents(data.agents || []);
+      if (data.workspace) {
+        configure(data.workspace);
+        setRole(data.role);
+      }
       setNow(data.now);
       setConnected(true);
       setError("");
@@ -286,9 +326,49 @@ function useWorkspace(show: () => void, close: () => void) {
       throw Error("Report expired or unavailable. Refresh and try again.");
     }
   }
-  const online = agents.some((a) => now - a.seen < 75000);
+  async function modify(change: object) {
+    const current = token.current;
+    if (!current) throw Error("Connect first.");
+    try {
+      const result = await call("settings", current, {
+        revision: config.revision,
+        ...change,
+      });
+      if (current !== token.current) throw Error("Disconnected.");
+      await refresh();
+      if (current !== token.current) throw Error("Disconnected.");
+      return result;
+    } catch (e) {
+      if ((e as { status?: number }).status === 401) disconnect();
+      else if ((e as { status?: number }).status === 409) await refresh();
+      throw e;
+    }
+  }
+  const available = agents.filter(
+    (a) =>
+      now - a.seen < 75000 &&
+      !config.stopped.includes(a.name) &&
+      !runs.some(
+        (r) =>
+          r.runner === a.name &&
+          (r.status === "RUNNING" || r.report === "Generating"),
+      ),
+  );
+  const online = available.length > 0;
+  const workspaceDefaults = normalize(config, {
+    ...defaults,
+    environment: hasPersonal ? defaults.environment : config.defaultEnv,
+  });
+
   return {
     drawer,
+    config,
+    role,
+    modify,
+    personalize,
+    personal,
+    available,
+    workspaceDefaults,
     setDrawer,
     launch,
     agents,
@@ -384,8 +464,8 @@ export function PortalShell({ children }: { children: ReactNode }) {
           >
             {state.connected
               ? state.online
-                ? "● Runner online"
-                : "○ Runner offline"
+                ? "● Runner available"
+                : "○ No idle runner"
               : "○ Disconnected"}
           </Link>
         </aside>
@@ -404,9 +484,23 @@ export function PortalShell({ children }: { children: ReactNode }) {
               )?.label || "Executions"}
             </strong>
             <div className="session">
-              <button className="primary" onClick={() => state.launch()}>
-                <Plus />
-                New execution
+              {state.role !== "Viewer" && (
+                <button
+                  disabled={state.config.paused}
+                  className="primary"
+                  onClick={() => state.launch()}
+                >
+                  <Plus />
+                  New execution
+                </button>
+              )}
+              <button
+                className="icon"
+                aria-label="Personal preferences"
+                title="Personal preferences"
+                onClick={() => state.personalize(true)}
+              >
+                <UserRound />
               </button>
               {state.connected ? (
                 <button
@@ -435,6 +529,9 @@ export function PortalShell({ children }: { children: ReactNode }) {
             </div>
           </header>
           <main className="wrap">
+            {state.config.paused && (
+              <p className="err">New executions are paused by a team admin.</p>
+            )}
             {state.error && state.connected && (
               <p className="err" role="alert">
                 {state.error}
@@ -445,6 +542,14 @@ export function PortalShell({ children }: { children: ReactNode }) {
         </div>
       </div>
       {state.drawer && <Drawer />}
+      {state.personal && (
+        <Sheet
+          title="Personal preferences"
+          close={() => state.personalize(false)}
+        >
+          <Preferences />
+        </Sheet>
+      )}
       <dialog
         ref={dialog}
         aria-labelledby="login-title"
@@ -469,17 +574,17 @@ export function PortalShell({ children }: { children: ReactNode }) {
             </button>
           </div>
           <p>
-            Use the operator token from your test machine. It stays in memory
-            until you disconnect or reload.
+            Use your member key, operator token or administrator token. It stays
+            in memory until you disconnect or reload.
           </p>
           <label>
-            Operator token
+            Access key or token
             <input
               type="password"
               autoFocus
               required
               autoComplete="off"
-              placeholder="Paste token value"
+              placeholder="Paste your credential"
               value={input}
               onChange={(e) => setInput(e.target.value)}
             />
