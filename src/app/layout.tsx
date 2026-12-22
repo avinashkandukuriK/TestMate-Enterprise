@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { PortalShell } from "@/components/portal-shell";
 import "./globals.css";
 import "./workspace.css";
+import "./login.css";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -20,9 +21,14 @@ export const metadata: Metadata = {
   description: "Execution control plane for TestMate enterprise automation.",
 };
 
-export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
+export default function RootLayout({
+  children,
+}: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
+    <html
+      lang="en"
+      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+    >
       <body className="min-h-full">
         <PortalShell>{children}</PortalShell>
       </body>

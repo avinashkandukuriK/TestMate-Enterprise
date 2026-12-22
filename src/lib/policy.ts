@@ -8,6 +8,7 @@ import {
 } from "./execution-contract";
 export const roles = [
   "Team Admin",
+  "QA Lead",
   "QA Engineer",
   "Developer",
   "Viewer",
@@ -20,6 +21,9 @@ export type Member = {
   role: Role;
   disabled: boolean;
   joined: boolean;
+  lastLogin?: number;
+  invitedUntil?: number;
+  legacySuiteAccess?: boolean;
 };
 export const browsers = browserProjects.filter(
   (p) => p !== "api" && p !== "all",
@@ -141,7 +145,9 @@ export function blocked(c: Config, v: ExecutionRequest, role: Role) {
   if (v.workers > limit(c, v.environment)) return "Worker limit exceeded.";
   return "";
 }
-export const manages = (role: Role) =>
-  role === "Team Admin" || role === "QA Engineer";
+export const leads = (role: Role) =>
+  role === "Team Admin" || role === "QA Lead";
+export const manages = (role: Role, legacy = false) =>
+  leads(role) || (role === "QA Engineer" && legacy);
 export const isEnv = (v: unknown): v is TestEnvironment =>
   environments.some((e) => e === v);

@@ -68,6 +68,7 @@ export function Preferences() {
   const [message, setMessage] = useState("");
   const {
     defaults,
+    user,
 
     display,
     setDisplay,
@@ -75,7 +76,7 @@ export function Preferences() {
   const [feedback, notify] = useState("");
   function change(next: typeof display) {
     try {
-      localStorage.setItem("tm.view", JSON.stringify(next));
+      localStorage.setItem("tm.view" + user.id, JSON.stringify(next));
       setDisplay(next);
       notify("Display preferences saved.");
     } catch {

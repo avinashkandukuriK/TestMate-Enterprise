@@ -11,16 +11,7 @@ import {
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
-import {
-  Plus,
-  PanelLeft,
-  Play,
-  Menu,
-  X,
-  KeyRound,
-  LogOut,
-  LoaderCircle,
-} from "lucide-react";
+import { Plus, PanelLeft, Play, Menu, X, LogOut } from "lucide-react";
 import {
   initial,
   loadDefaults,
@@ -30,6 +21,8 @@ import {
 import type { ExecutionRequest } from "@/lib/execution-contract";
 
 import { standard, normalize, type Role } from "@/lib/policy";
+import { Gate, signOut, Profile } from "./account";
+import type { Member } from "@/lib/policy";
 import { Preferences } from "./preferences";
 import { Sheet } from "./management";
 import { UserRound } from "lucide-react";
@@ -65,11 +58,11 @@ export type Run = {
     status: string;
   }[];
 };
-async function call(action: string, token: string, body?: object) {
+async function call(action: string, accountId: string, body?: object) {
   const response = await fetch("/api/runs/" + action, {
     method: "POST",
     headers: {
-      Authorization: "Bearer " + token,
+      "X-TestMate-User": accountId,
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body ?? {}),
@@ -84,7 +77,7 @@ async function call(action: string, token: string, body?: object) {
   return data;
 }
 
-function useWorkspace(show: () => void, close: () => void) {
+function useWorkspace(user: Member, expire: () => void) {
   const router = useRouter();
   const path = usePathname();
   const [drawer, setDrawer] = useState(false);
@@ -103,7 +96,7 @@ function useWorkspace(show: () => void, close: () => void) {
     });
   }
   const [config, configure] = useState(standard);
-  const [role, setRole] = useState<Role>("Developer");
+  const [role, setRole] = useState<Role>(user.role);
   const [personal, personalize] = useState(false);
   const [draft, setDraft] = useState(initial);
   const [hasPersonal, markPersonal] = useState(false);
@@ -116,7 +109,7 @@ function useWorkspace(show: () => void, close: () => void) {
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState("");
 
-  const token = useRef("");
+  const accountId = useRef(user.id);
   const version = useRef(0);
   const pending = useRef<{ key: string; id: string } | null>(null);
   const busy = useRef(false);
@@ -124,25 +117,27 @@ function useWorkspace(show: () => void, close: () => void) {
   useEffect(() => {
     const id = setTimeout(() => {
       try {
-        const pref = JSON.parse(localStorage.getItem("tm.view") || "null");
+        const pref = JSON.parse(
+          localStorage.getItem("tm.view" + user.id) || "null",
+        );
         if (pref) {
           new Intl.DateTimeFormat(pref.locale, { timeZone: pref.zone });
           setDisplay(pref);
         }
       } catch {}
       setNow(Date.now());
-      const saved = loadDefaults();
+      const saved = loadDefaults(user.id);
       try {
-        markPersonal(!!localStorage.getItem(preferenceKey));
+        markPersonal(!!localStorage.getItem(preferenceKey + user.id));
       } catch {}
       setDefaults(saved);
       setDraft(saved);
     }, 0);
     return () => clearTimeout(id);
-  }, []);
+  }, [user.id]);
   function save(values: ExecutionRequest) {
     const data = { ...values, executionId: values.grep.slice(1) };
-    localStorage.setItem(preferenceKey, JSON.stringify(data));
+    localStorage.setItem(preferenceKey + user.id, JSON.stringify(data));
     markPersonal(true);
     setDefaults(data);
     setDraft(data);
@@ -186,7 +181,8 @@ function useWorkspace(show: () => void, close: () => void) {
     setDrawer(true);
   }
   function disconnect() {
-    token.current = "";
+    expire();
+    accountId.current = "";
     version.current++;
     pending.current = null;
     setConnected(false);
@@ -202,8 +198,8 @@ function useWorkspace(show: () => void, close: () => void) {
     setNotice("");
     setLoading(false);
   }
-  async function refresh(candidate?: string) {
-    const value = candidate ?? token.current;
+  async function refresh() {
+    const value = accountId.current;
     if (!value) return false;
     const request = ++version.current;
     setLoading(true);
@@ -235,7 +231,7 @@ function useWorkspace(show: () => void, close: () => void) {
       if (request !== version.current) return false;
       if (!Array.isArray(data.runs))
         throw new Error("Execution history is unavailable.");
-      token.current = value;
+      accountId.current = value;
       setRuns(data.runs);
       setAgents(data.agents || []);
       if (data.workspace) {
@@ -249,8 +245,7 @@ function useWorkspace(show: () => void, close: () => void) {
       return true;
     } catch (err) {
       if (request !== version.current) return false;
-      if ((err as { status?: number }).status === 401 && !candidate)
-        disconnect();
+      if ((err as { status?: number }).status === 401) disconnect();
       setError(err instanceof Error ? err.message : "Unable to connect.");
       return false;
     } finally {
@@ -259,7 +254,7 @@ function useWorkspace(show: () => void, close: () => void) {
   }
   const poll = useEffectEvent(() => void refresh());
   const onRoute = useEffectEvent(() => {
-    if (connected && path.startsWith("/executions/")) void refresh();
+    if (!connected || path.startsWith("/executions/")) void refresh();
   });
   useEffect(() => {
     onRoute();
@@ -275,19 +270,19 @@ function useWorkspace(show: () => void, close: () => void) {
   }, [active, connected, loading, queued, error, runs]);
 
   async function enqueue() {
-    if (!token.current || busy.current) return;
+    if (!accountId.current || busy.current) return;
     busy.current = true;
     setSending(true);
     setNotice("");
     const key = JSON.stringify(draft);
-    const credential = token.current;
+    const credential = accountId.current;
     const id =
       pending.current?.key === key ? pending.current.id : crypto.randomUUID();
     pending.current = { key, id };
     try {
       await call("enqueue", credential, { ...draft, id });
     } catch (err) {
-      if (token.current !== credential) return;
+      if (accountId.current !== credential) return;
       const status = (err as { status?: number }).status;
       if (status === 401) disconnect();
       {
@@ -300,7 +295,7 @@ function useWorkspace(show: () => void, close: () => void) {
       busy.current = false;
       setSending(false);
     }
-    if (token.current !== credential) return;
+    if (accountId.current !== credential) return;
     pending.current = null;
     setQueued(id);
     setDrawer(false);
@@ -310,13 +305,13 @@ function useWorkspace(show: () => void, close: () => void) {
   const selected = runs.find((r) => r.id === queued);
   function open() {
     setError("");
-    show();
+    void refresh();
   }
   async function fetchReport(id: string) {
-    const value = token.current;
+    const value = accountId.current;
     try {
       const data = await call("report", value, { id });
-      if (!value || value !== token.current) throw Error();
+      if (!value || value !== accountId.current) throw Error();
       const bytes = Uint8Array.from(atob(data.html), (c) => c.charCodeAt(0));
       return await new Response(
         new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")),
@@ -327,16 +322,16 @@ function useWorkspace(show: () => void, close: () => void) {
     }
   }
   async function modify(change: object) {
-    const current = token.current;
+    const current = accountId.current;
     if (!current) throw Error("Connect first.");
     try {
       const result = await call("settings", current, {
         revision: config.revision,
         ...change,
       });
-      if (current !== token.current) throw Error("Disconnected.");
+      if (current !== accountId.current) throw Error("Disconnected.");
       await refresh();
-      if (current !== token.current) throw Error("Disconnected.");
+      if (current !== accountId.current) throw Error("Disconnected.");
       return result;
     } catch (e) {
       if ((e as { status?: number }).status === 401) disconnect();
@@ -394,10 +389,7 @@ function useWorkspace(show: () => void, close: () => void) {
     enqueue,
     selected,
     queued,
-    closeLogin: () => {
-      if (!token.current) disconnect();
-      close();
-    },
+    user,
   };
 }
 const Workspace = createContext<ReturnType<typeof useWorkspace> | null>(null);
@@ -408,15 +400,51 @@ export function usePortal() {
 }
 
 export function PortalShell({ children }: { children: ReactNode }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const state = useWorkspace(
-    () => dialog.current?.showModal(),
-    () => dialog.current?.close(),
+  return (
+    <Gate>
+      {(user, expire) => (
+        <SignedIn key={user.id} user={user} expire={expire}>
+          {children}
+        </SignedIn>
+      )}
+    </Gate>
   );
+}
+function SignedIn({
+  children,
+  user,
+  expire,
+}: {
+  children: ReactNode;
+  user: Member;
+  expire: () => void;
+}) {
+  const state = useWorkspace(user, expire);
   const pathname = usePathname();
   const [collapsed, collapse] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [input, setInput] = useState("");
+  const [issue, warn] = useState("");
+  const logout = () =>
+    signOut(user.id).catch(() => warn("Sign out failed. Please retry."));
+  if (!state.connected)
+    return (
+      <main className="login">
+        <div className="panel pad stack">
+          {state.error ? (
+            <>
+              <p role="alert">{state.error}</p>
+              <button className="primary" onClick={() => state.refresh()}>
+                Retry
+              </button>
+              <button onClick={logout}>Sign out</button>
+            </>
+          ) : (
+            <p>Loading workspace…</p>
+          )}
+          {issue}
+        </div>
+      </main>
+    );
   return (
     <Workspace.Provider value={state}>
       <div
@@ -502,21 +530,14 @@ export function PortalShell({ children }: { children: ReactNode }) {
               >
                 <UserRound />
               </button>
-              {state.connected ? (
-                <button
-                  className="account"
-                  onClick={state.disconnect}
-                  disabled={state.sending}
-                >
-                  <LogOut />
-                  Disconnect
-                </button>
-              ) : (
-                <button className="account" onClick={state.open}>
-                  <KeyRound />
-                  Connect
-                </button>
-              )}
+              <button
+                className="account"
+                aria-label="Sign out"
+                onClick={logout}
+                disabled={state.sending}
+              >
+                <LogOut /> Sign out
+              </button>
               <button
                 className="menu"
                 aria-controls="navigation"
@@ -529,6 +550,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
             </div>
           </header>
           <main className="wrap">
+            {issue && <p role="alert">{issue}</p>}
             {state.config.paused && (
               <p className="err">New executions are paused by a team admin.</p>
             )}
@@ -547,69 +569,10 @@ export function PortalShell({ children }: { children: ReactNode }) {
           title="Personal preferences"
           close={() => state.personalize(false)}
         >
+          <Profile user={user} />
           <Preferences />
         </Sheet>
       )}
-      <dialog
-        ref={dialog}
-        aria-labelledby="login-title"
-        onCancel={state.closeLogin}
-        onClose={() => setInput("")}
-      >
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (await state.refresh(input.trim())) state.closeLogin();
-          }}
-        >
-          <div className="row">
-            <h2 id="login-title">Connect to TestMate</h2>
-            <button
-              type="button"
-              aria-label="Close"
-              className="icon"
-              onClick={state.closeLogin}
-            >
-              <X />
-            </button>
-          </div>
-          <p>
-            Use your member key, operator token or administrator token. It stays
-            in memory until you disconnect or reload.
-          </p>
-          <label>
-            Access key or token
-            <input
-              type="password"
-              autoFocus
-              required
-              autoComplete="off"
-              placeholder="Paste your credential"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-            />
-          </label>
-
-          {state.error && (
-            <p className="err" role="alert">
-              {state.error}
-            </p>
-          )}
-          <button
-            className="primary wide"
-            disabled={!input.trim() || state.loading}
-          >
-            {state.loading ? (
-              <>
-                <LoaderCircle className="spin" />
-                Connecting...
-              </>
-            ) : (
-              "Connect"
-            )}
-          </button>
-        </form>
-      </dialog>
     </Workspace.Provider>
   );
 }

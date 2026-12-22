@@ -135,7 +135,7 @@ export default function Runners() {
                             {age(a)}
                           </td>
                           <td data-label="Accept jobs">
-                            {role === "Team Admin" ? (
+                            {role === "Team Admin" || role === "QA Lead" ? (
                               <Toggle
                                 name={a.name}
                                 on={enabled}
@@ -214,28 +214,30 @@ export default function Runners() {
           <Recent list={list} />
         </Sheet>
       )}
-      {selected && view === "pause" && role === "Team Admin" && (
-        <Sheet title={name} close={() => show("")}>
-          <p>
-            Existing jobs can finish. This controls whether the runner can claim
-            new jobs.
-          </p>
-          <Commit
-            change={{
-              kind: "runner",
-              name,
-              enabled: config.stopped.includes(name),
-            }}
-            done={() => {
-              set("Runner policy saved.");
-              show("");
-            }}
-            label={
-              config.stopped.includes(name) ? "Resume runner" : "Pause runner"
-            }
-          />
-        </Sheet>
-      )}
+      {selected &&
+        view === "pause" &&
+        (role === "Team Admin" || role === "QA Lead") && (
+          <Sheet title={name} close={() => show("")}>
+            <p>
+              Existing jobs can finish. This controls whether the runner can
+              claim new jobs.
+            </p>
+            <Commit
+              change={{
+                kind: "runner",
+                name,
+                enabled: config.stopped.includes(name),
+              }}
+              done={() => {
+                set("Runner policy saved.");
+                show("");
+              }}
+              label={
+                config.stopped.includes(name) ? "Resume runner" : "Pause runner"
+              }
+            />
+          </Sheet>
+        )}
     </>
   );
 }

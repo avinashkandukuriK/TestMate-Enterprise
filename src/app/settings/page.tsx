@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
+import { account } from "@/components/account";
 import { UserPlus, ShieldCheck, Settings2 } from "lucide-react";
-import { Heading, Connection, CopyText } from "@/components/ui";
+import { Heading, Connection } from "@/components/ui";
 import { Commit, Sheet, Toggle } from "@/components/management";
 import { usePortal } from "@/components/portal-shell";
 import { roles, type Role, type Member } from "@/lib/policy";
@@ -11,6 +12,15 @@ const tabs = [
   "Execution policies",
   "Reporting & retention",
 ];
+function status(m: Member) {
+  return m.disabled
+    ? "Disabled"
+    : m.joined
+      ? "Active"
+      : (m.invitedUntil || 0) > Date.now()
+        ? "Invited"
+        : "Expired";
+}
 function EditMember({
   member,
   close,
@@ -20,113 +30,137 @@ function EditMember({
   close: () => void;
   saved: () => void;
 }) {
-  const [name, set] = useState(member?.name || ""),
-    [email, address] = useState(member?.email || ""),
-    [role, change] = useState<Role>(member?.role || "Viewer"),
-    [disabled, disable] = useState(member?.disabled || false);
-  const [action, choose] = useState("member"),
-    [key, reveal] = useState("");
+  const { config, user, refresh } = usePortal();
+  const [role, choose] = useState<Role>(member?.role || "Viewer"),
+    [disabled, disable] = useState(!!member?.disabled),
+    [error, warn] = useState(""),
+    [busy, wait] = useState(false);
+  async function run(action: string, fields: object = {}) {
+    if (busy) return;
+    if (
+      member &&
+      ["remove", "revoke", "edit"].includes(action) &&
+      !window.confirm(
+        (action === "edit"
+          ? "Save access changes for"
+          : action === "remove"
+            ? "Remove access for"
+            : "Revoke sessions and links for") +
+          " " +
+          member.email +
+          "?",
+      )
+    )
+      return;
+    wait(true);
+    try {
+      await account(
+        action,
+        {
+          revision: config.revision,
+          id: member?.id,
+          role,
+          disabled,
+          ...fields,
+        },
+        user.id,
+      );
+      await refresh();
+      saved();
+    } catch (e) {
+      await refresh();
+      warn((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
   return (
-    <Sheet
-      title={
-        key ? "Private member key" : member ? "Manage member" : "Invite member"
-      }
-      close={close}
-    >
-      {key ? (
-        <>
-          <p>
-            Share this key privately with {email}. It is shown once. They can
-            use it in Connect. No email has been sent.
-          </p>
-          <CopyText text={key} label="Copy member key" />
-          <button className="primary" onClick={saved}>
-            Done
-          </button>
-        </>
-      ) : action === "member" ? (
-        <>
-          <Commit
-            change={{
-              kind: "member",
-              id: member?.id,
-              name,
-              email,
-              role,
-              disabled,
-            }}
-            label={member ? "Save changes" : "Create invitation"}
-            done={(k) => (k ? reveal(k) : saved())}
-          >
+    <Sheet title={member ? "Manage member" : "Invite member"} close={close}>
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run(
+            member ? "edit" : "invite",
+            Object.fromEntries(new FormData(e.currentTarget)),
+          );
+        }}
+      >
+        {member ? (
+          <>
+            <h3>{member.name}</h3>
+            <p>
+              {member.email} · {status(member)}
+            </p>
+          </>
+        ) : (
+          <>
             <label>
               Full name
-              <input
-                required
-                maxLength={100}
-                value={name}
-                onChange={(e) => set(e.target.value)}
-              />
+              <input name="name" maxLength={100} />
             </label>
             <label>
               Email
-              <input
-                type="email"
-                required
-                disabled={!!member}
-                value={email}
-                onChange={(e) => address(e.target.value)}
-              />
+              <input name="email" type="email" required />
             </label>
-            <label>
-              Workspace role
-              <select
-                value={role}
-                onChange={(e) => change(e.target.value as Role)}
-              >
-                {roles.map((r) => (
-                  <option key={r}>{r}</option>
-                ))}
-              </select>
-            </label>
-            {member ? (
-              <label className="ws-check">
-                <input
-                  type="checkbox"
-                  checked={disabled}
-                  onChange={(e) => disable(e.target.checked)}
-                />
-                Disable access
-              </label>
-            ) : (
-              <p className="hint">
-                You will receive a private key to share directly. No email
-                service is connected.
-              </p>
-            )}
-          </Commit>
-          {member && (
-            <div className="tools">
-              <button className="secondary" onClick={() => choose("rotate")}>
-                Replace key
-              </button>
-              <button className="secondary" onClick={() => choose("remove")}>
-                Remove member
-              </button>
-            </div>
-          )}
-        </>
-      ) : (
-        <Commit
-          key={action}
-          label={action === "remove" ? "Confirm removal" : "Replace key"}
-          change={{ kind: action, id: member?.id }}
-          done={(k) => (k ? reveal(k) : saved())}
-        >
-          <p>
-            Revoke the current key for {member?.email}? Existing connections
-            will lose access on the next authenticated request.
+            <p>We will send a one-time activation link valid for 24 hours.</p>
+          </>
+        )}
+        <label>
+          Role
+          <select value={role} onChange={(e) => choose(e.target.value as Role)}>
+            {roles.map((r) => (
+              <option key={r}>{r}</option>
+            ))}
+          </select>
+        </label>
+        {member && (
+          <label>
+            <input
+              type="checkbox"
+              checked={disabled}
+              onChange={(e) => disable(e.target.checked)}
+            />{" "}
+            Disable access
+          </label>
+        )}
+        {error && (
+          <p className="err" role="alert">
+            {error}
           </p>
-        </Commit>
+        )}
+        <button className="primary" disabled={busy}>
+          {member ? "Save changes" : "Send invitation"}
+        </button>
+      </form>
+      {member && (
+        <>
+          {!member.disabled && (
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={() => run(member.joined ? "send-reset" : "resend")}
+            >
+              {member.joined ? "Send password reset" : "Resend invitation"}
+            </button>
+          )}
+          {member.joined && (
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={() => run("revoke")}
+            >
+              Revoke sessions
+            </button>
+          )}
+          <button
+            className="secondary"
+            disabled={busy}
+            onClick={() => run("remove")}
+          >
+            {member.joined ? "Remove member" : "Revoke invitation"}
+          </button>
+        </>
       )}
     </Sheet>
   );
@@ -269,6 +303,17 @@ export default function Settings() {
   const [tab, select] = useState(0),
     [editor, edit] = useState<string | null>(null),
     [message, set] = useState("");
+  const [query, search] = useState(""),
+    [filter, byRole] = useState(""),
+    [state, byState] = useState("");
+  const filtered = config.members.filter(
+    (m) =>
+      (!filter || m.role === filter) &&
+      (!state || status(m) === state) &&
+      (m.name + " " + m.email)
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
   const member = config.members.find((m) => m.id === editor);
   return (
     <>
@@ -289,7 +334,7 @@ export default function Settings() {
       ) : role !== "Team Admin" ? (
         <section className="panel pad stack">
           <h2>Team Admin access required</h2>
-          <p>Connected as {role}. Contact a team administrator for access.</p>
+          <p>Signed in as {role}. Contact a team administrator for access.</p>
           <div>
             <button className="secondary" onClick={() => personalize(true)}>
               Personal preferences
@@ -315,15 +360,44 @@ export default function Settings() {
           {tab === 0 ? (
             <section className="panel pad stack">
               <h2>Team members · {config.members.length}</h2>
-              <p className="hint">
-                This list shows individual memberships. Administrator and shared
-                operator credentials are managed separately.
-              </p>
+              <div className="row">
+                <label>
+                  Find a member
+                  <input
+                    type="search"
+                    placeholder="Name or email"
+                    value={query}
+                    onChange={(e) => search(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Role
+                  <select
+                    value={filter}
+                    onChange={(e) => byRole(e.target.value)}
+                  >
+                    <option value="">All roles</option>
+                    {roles.map((r) => (
+                      <option key={r}>{r}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Status
+                  <select
+                    value={state}
+                    onChange={(e) => byState(e.target.value)}
+                  >
+                    <option value="">All statuses</option>
+                    {["Active", "Invited", "Expired", "Disabled"].map((v) => (
+                      <option key={v}>{v}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
               <p role="status">{message}</p>
-              {config.members.length === 0 ? (
-                <p>
-                  Invite a member to give them a personal role and access key.
-                </p>
+              {filtered.length === 0 ? (
+                <p>No matching members.</p>
               ) : (
                 <div className="scroll ws-table">
                   <table>
@@ -332,11 +406,12 @@ export default function Settings() {
                         <th>Member</th>
                         <th>Role</th>
                         <th>Status</th>
+                        <th>Last sign-in</th>
                         <th>Access</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {config.members.map((m) => (
+                      {filtered.map((m) => (
                         <tr key={m.id}>
                           <td>
                             <div className="ws-id">
@@ -349,7 +424,12 @@ export default function Settings() {
                               </div>
                             </div>
                           </td>
-                          <td data-label="Role">{m.role}</td>
+                          <td data-label="Role">
+                            {m.role}
+                            {m.legacySuiteAccess && (
+                              <small>Existing suite access</small>
+                            )}
+                          </td>
                           <td data-label="Status">
                             <span
                               className={
@@ -361,12 +441,13 @@ export default function Settings() {
                                     : "")
                               }
                             >
-                              {m.disabled
-                                ? "Disabled"
-                                : m.joined
-                                  ? "Active"
-                                  : "Invited"}
+                              {status(m)}
                             </span>
+                          </td>
+                          <td data-label="Last sign-in">
+                            {m.lastLogin
+                              ? new Date(m.lastLogin).toLocaleString()
+                              : "Never"}
                           </td>
                           <td>
                             <button
@@ -420,7 +501,7 @@ export default function Settings() {
                         <td>{s}</td>
                         {roles.map((r, j) => (
                           <td key={r}>
-                            {j <= Math.max(0, 3 - i) ? "Yes" : "—"}
+                            {j <= [4, 3, 1, 1, 1, 0][i] ? "Yes" : "—"}
                           </td>
                         ))}
                       </tr>

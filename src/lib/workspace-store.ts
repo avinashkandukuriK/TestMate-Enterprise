@@ -1,18 +1,13 @@
 import { get, put, BlobPreconditionFailedError } from "@vercel/blob";
 import { mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
-import {
-  createHash,
-  randomBytes,
-  timingSafeEqual,
-  randomUUID,
-} from "node:crypto";
+import { createHash, timingSafeEqual, randomUUID } from "node:crypto";
 import {
   active,
   browsers,
   isEnv,
   manages,
-  roles,
+  leads,
   standard,
   tagOf,
   type Config,
@@ -21,10 +16,19 @@ import {
   type Case,
 } from "./policy";
 import { remoteTags, browserProjects } from "./execution-contract";
-type Private = Omit<Config, "members"> & {
-  members: (Config["members"][number] & { digest: string })[];
+export type Account = Config["members"][number] & {
+  passwordHash?: string;
+  link?: { hash: string; until: number; purpose: "activate" | "reset" };
+  sessions?: { hash: string; expires: number; idle: number; seen: number }[];
+  digest?: string;
 };
-type Snapshot = { config: Private; etag?: string };
+type Private = Omit<Config, "members"> & {
+  members: Account[];
+  initialized?: boolean;
+  serial?: number;
+  limits?: Record<string, { until: number; count: number }>;
+};
+export type Snapshot = { config: Private; etag?: string };
 const path = "testmate/workspace.json";
 const local = () =>
   join(process.env.TESTMATE_LOCAL_DIR || ".testmate", "workspace.json");
@@ -65,11 +69,17 @@ export async function load(): Promise<Snapshot> {
     throw e;
   }
 }
-async function persist({ config, etag }: Snapshot, expected: number) {
+export async function persist(
+  { config, etag }: Snapshot,
+  expected: number,
+  authOnly = false,
+) {
   const stale = () =>
     new PolicyError("Settings changed. Refresh and retry.", 409);
   if (config.revision !== expected) throw stale();
-  config.revision++;
+  const serial = config.serial ?? 0;
+  config.serial = serial + 1;
+  if (!authOnly) config.revision++;
   const data = JSON.stringify(config);
   if (process.env.VERCEL) {
     try {
@@ -89,7 +99,8 @@ async function persist({ config, etag }: Snapshot, expected: number) {
     const file = local();
     mkdirSync(join(file, ".."), { recursive: true, mode: 0o700 });
     try {
-      if (JSON.parse(readFileSync(file, "utf8")).revision !== expected)
+      const previous = JSON.parse(readFileSync(file, "utf8"));
+      if (previous.revision !== expected || (previous.serial ?? 0) !== serial)
         throw stale();
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
@@ -99,64 +110,118 @@ async function persist({ config, etag }: Snapshot, expected: number) {
     renameSync(tmp, file);
   }
 }
-function digest(token: string) {
+export function digest(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
-function equal(secret: string | undefined, value: string) {
+export function equal(secret: string | undefined, value: string) {
   return (
     !!secret &&
     secret.length >= 32 &&
     timingSafeEqual(Buffer.from(digest(secret)), Buffer.from(digest(value)))
   );
 }
-export async function authorize(req: Request, machine: boolean) {
-  const header = req.headers.get("authorization") || "";
-  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-  const {
-    TESTMATE_ADMIN_TOKEN: admin,
-    TESTMATE_OPERATOR_TOKEN: operator,
-    TESTMATE_RUNNER_TOKEN: runner,
-  } = process.env;
-  const deny = () => new PolicyError("Access denied. Check your token.", 401);
-  if (token.length < 32) throw deny();
+export function origin(req: Request) {
+  const url = process.env.TESTMATE_ORIGIN;
   if (
-    (admin && (admin === operator || admin === runner)) ||
-    (runner && runner === operator)
+    !url ||
+    new URL(url).origin !== url ||
+    (!url.startsWith("https://") &&
+      (process.env.VERCEL ||
+        !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(url)))
   )
-    throw new PolicyError("Configure separate credentials.", 503);
-  let role: Role = "Developer";
-  if (machine && !equal(runner, token)) throw deny();
-  const snapshot = await load();
-  if (!machine) {
-    if (equal(admin, token)) role = "Team Admin";
-    else if (!equal(operator, token)) {
-      const m = snapshot.config.members.find(
-        (x) => !x.disabled && x.digest === digest(token),
-      );
-      if (!m) throw deny();
-      if (!m.joined) {
-        m.joined = true;
-        await persist(snapshot, snapshot.config.revision);
-      }
-      role = m.role;
-    }
+    throw new PolicyError("Configure TESTMATE_ORIGIN.", 503);
+  if (
+    req.headers.get("origin") !== url ||
+    req.headers.get("content-type")?.split(";")[0] !== "application/json"
+  )
+    throw new PolicyError("Invalid request origin.", 403);
+  return url;
+}
+export const cookieName = () =>
+  process.env.TESTMATE_ORIGIN?.startsWith("https:")
+    ? "__Host-testmate"
+    : "testmate";
+export function current(req: Request, s: Snapshot) {
+  const raw = req.headers
+    .get("cookie")
+    ?.split(/;\s*/)
+    .find((v) => v.startsWith(cookieName() + "="))
+    ?.split("=")[1];
+  if (!raw) return;
+  const now = Date.now(),
+    hash = digest(raw);
+  for (const user of s.config.members) {
+    if (user.disabled || !user.passwordHash) continue;
+    const session = user.sessions?.find(
+      (v) => v.hash === hash && v.expires > now && v.seen + v.idle > now,
+    );
+    if (session) return { user, session };
   }
-  return { snapshot, role };
+}
+export async function authorize(req: Request, machine: boolean) {
+  const header = req.headers.get("authorization");
+  if (machine) {
+    const runner = process.env.TESTMATE_RUNNER_TOKEN;
+    if (
+      !header?.startsWith("Bearer ") ||
+      !equal(runner, header.slice(7)) ||
+      runner === process.env.TESTMATE_OPERATOR_TOKEN ||
+      runner === process.env.TESTMATE_ADMIN_TOKEN
+    )
+      throw new PolicyError("Runner access denied.", 401);
+    return { snapshot: await load(), role: "Developer" as Role };
+  }
+  if (header) throw new PolicyError("Sign in required.", 401);
+  origin(req);
+  const snapshot = await load(),
+    user = current(req, snapshot)?.user;
+  if (!user || user.id !== req.headers.get("x-testmate-user"))
+    throw new PolicyError("Please sign in again.", 401);
+  return { snapshot, role: user.role, user };
+}
+export function publicUser(m: Account) {
+  const { id, name, email, role, disabled, lastLogin, legacySuiteAccess } = m;
+  return {
+    id,
+    name,
+    email,
+    role,
+    disabled,
+    lastLogin,
+    legacySuiteAccess,
+    joined: !!m.passwordHash,
+    invitedUntil: m.link?.purpose === "activate" ? m.link.until : undefined,
+  };
 }
 export function visible(c: Private, role: Role): Config {
+  const {
+    revision,
+    paused,
+    max,
+    days,
+    defaultEnv,
+    profiles,
+    disabled,
+    stopped,
+    inventory,
+    synced,
+    source,
+    syncRequested,
+  } = c;
   return {
-    ...c,
-    members:
-      role === "Team Admin"
-        ? c.members.map(({ id, name, email, role, disabled, joined }) => ({
-            id,
-            name,
-            email,
-            role,
-            disabled,
-            joined,
-          }))
-        : [],
+    revision,
+    paused,
+    max,
+    days,
+    defaultEnv,
+    profiles,
+    disabled,
+    stopped,
+    inventory,
+    synced,
+    source,
+    syncRequested,
+    members: role === "Team Admin" ? c.members.map(publicUser) : [],
   };
 }
 function text(v: unknown, max = 100) {
@@ -218,9 +283,10 @@ export async function modify(
   role: Role,
   b: Record<string, unknown>,
   machine = false,
+  legacy = false,
 ) {
   const c = s.config;
-  let key: string | undefined;
+
   if (machine) {
     check(
       b.kind === "inventory" &&
@@ -247,7 +313,8 @@ export async function modify(
   } else {
     if (
       role !== "Team Admin" &&
-      !(manages(role) && ["sync", "suite"].includes(String(b.kind)))
+      !(manages(role, legacy) && ["sync", "suite"].includes(String(b.kind))) &&
+      !(leads(role) && ["environment", "runner"].includes(String(b.kind)))
     )
       throw new PolicyError("Insufficient permissions.", 403);
     switch (b.kind) {
@@ -283,59 +350,10 @@ export async function modify(
       case "retention":
         c.days = count(b.days, 10);
         break;
-      case "member": {
-        const name = text(b.name),
-          email = text(b.email, 254).toLowerCase();
-        check(
-          /^\S+@[^@\s]+\.[^@\s]+$/.test(email) &&
-            roles.some((r) => r === b.role),
-        );
-        check(
-          !c.members.some((m) => m.email === email && m.id !== b.id),
-          "Email already in use.",
-        );
-        const existing = c.members.find((m) => m.id === b.id);
-        const fields = {
-          name,
-          email,
-          role: b.role as Role,
-          disabled: flag(b.disabled),
-        };
-        if (b.id) {
-          check(existing);
-          check(
-            existing.email === email,
-            "Remove and reinvite to change the email.",
-          );
-          Object.assign(existing, fields);
-        } else {
-          key = randomBytes(32).toString("base64url");
-          c.members.push({
-            ...fields,
-            id: randomUUID(),
-            joined: false,
-            digest: digest(key),
-          });
-        }
-        break;
-      }
-      case "remove":
-      case "rotate": {
-        const member = c.members.find((x) => x.id === b.id);
-        check(member);
-        if (b.kind === "remove")
-          c.members = c.members.filter((x) => x !== member);
-        else {
-          key = randomBytes(32).toString("base64url");
-          member.digest = digest(key);
-          member.joined = false;
-        }
-        break;
-      }
       default:
         throw new PolicyError("Unknown change.");
     }
   }
   await persist(s, machine ? c.revision : Number(b.revision));
-  return { key, revision: c.revision };
+  return { revision: c.revision };
 }

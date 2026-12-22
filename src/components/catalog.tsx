@@ -33,8 +33,16 @@ function Last({ list }: { list: Run[] }) {
   );
 }
 export function Suites() {
-  const { config, role, runs, connected, launch, workspaceDefaults, date } =
-    usePortal();
+  const {
+    config,
+    role,
+    user,
+    runs,
+    connected,
+    launch,
+    workspaceDefaults,
+    date,
+  } = usePortal();
   const [query, search] = useState(""),
     [type, filter] = useState("All types"),
     [tab, select] = useState("All suites"),
@@ -118,7 +126,7 @@ export function Suites() {
           title="Test suites"
           description="Explore test coverage and configure a run."
         />
-        {manages(role) && (
+        {manages(role, user.legacySuiteAccess) && (
           <button className="secondary" onClick={() => show("sync")}>
             <RefreshCw />
             Sync tests
@@ -223,7 +231,7 @@ export function Suites() {
                   </td>
                   <td data-label="Pass rate">{stats(s.list).rate}</td>
                   <td data-label="Enabled">
-                    {manages(role) ? (
+                    {manages(role, user.legacySuiteAccess) ? (
                       <Toggle
                         name={s.name}
                         on={s.on}
@@ -505,7 +513,7 @@ export function Environments() {
   const [view, open] = useState(""),
     [env, pick] = useState<TestEnvironment>("qa"),
     [message, set] = useState("");
-  const admin = role === "Team Admin";
+  const admin = role === "Team Admin" || role === "QA Lead";
   function show(e: TestEnvironment, v: string) {
     pick(e);
     open(v);

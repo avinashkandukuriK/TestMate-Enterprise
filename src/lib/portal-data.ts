@@ -121,9 +121,9 @@ export function setProject(
   };
 }
 export const preferenceKey = "testmate.defaults.v1";
-export function loadDefaults(): ExecutionRequest {
+export function loadDefaults(id: string): ExecutionRequest {
   try {
-    const data = JSON.parse(localStorage.getItem(preferenceKey) || "null");
+    const data = JSON.parse(localStorage.getItem(preferenceKey + id) || "null");
     if (
       data &&
       browserProjects.includes(data.project) &&

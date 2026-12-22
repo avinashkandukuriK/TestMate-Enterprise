@@ -99,7 +99,7 @@ export function Connection({ description }: { description: string }) {
         </p>
       )}
       <button className="primary" onClick={open}>
-        Connect with token
+        Retry
       </button>
     </div>
   );

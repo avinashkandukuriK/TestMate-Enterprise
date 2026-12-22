@@ -1,4 +1,8 @@
-import { buildRunnerCommand, getArtifactContract, parseExecutionRequest } from "@/lib/execution-contract";
+import {
+  buildRunnerCommand,
+  getArtifactContract,
+  parseExecutionRequest,
+} from "@/lib/execution-contract";
 
 export const runtime = "nodejs";
 
@@ -16,14 +20,19 @@ export async function POST(request: Request) {
         runner: buildRunnerCommand(executionRequest),
         artifacts: getArtifactContract(),
       },
-      { status: 202 }
+      { status: 202 },
     );
   } catch (error) {
     return Response.json(
       {
-        error: error instanceof SyntaxError ? "Invalid JSON" : error instanceof Error ? error.message : "Invalid execution request",
+        error:
+          error instanceof SyntaxError
+            ? "Invalid JSON"
+            : error instanceof Error
+              ? error.message
+              : "Invalid execution request",
       },
-      { status: 400 }
+      { status: 400 },
     );
   }
 }

@@ -51,7 +51,15 @@ export async function POST(
       const body = await request.json();
       if (!body || typeof body !== "object")
         return reply({ error: "Invalid change" }, 400);
-      return reply(await modify(access.snapshot, access.role, body, machine));
+      return reply(
+        await modify(
+          access.snapshot,
+          access.role,
+          body,
+          machine,
+          access.user?.legacySuiteAccess,
+        ),
+      );
     }
   } catch (e) {
     return e instanceof PolicyError

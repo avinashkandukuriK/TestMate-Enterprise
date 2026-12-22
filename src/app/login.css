@@ -1,0 +1,126 @@
+.login {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background:
+    radial-gradient(ellipse at 50% 0%, #d7eeed, transparent 66%), #f2f6fb;
+}
+.login section.panel {
+  width: min(100%, 438px);
+  padding: clamp(22px, 5vw, 38px);
+  border-radius: 20px;
+  box-shadow: 0 20px 65px #11223b10;
+  gap: 22px;
+  min-width: 0;
+}
+.login-brand,
+.login-brand span,
+.remember {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.login-brand {
+  font-weight: 700;
+  font-size: 19px;
+  letter-spacing: -0.5px;
+}
+.login-brand span {
+  background: var(--navy);
+  color: white;
+  padding: 10px;
+  border-radius: 11px;
+}
+.login h1 {
+  font-size: 28px;
+  font-weight: 660;
+  letter-spacing: -1px;
+  margin-bottom: 4px;
+}
+.login p,
+.login small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.login .err {
+  color: #a32834;
+}
+.login .primary {
+  justify-content: center;
+  min-height: 45px;
+}
+.login label,
+.pw label {
+  color: var(--ink);
+  text-transform: none;
+  font-size: 14px;
+  letter-spacing: 0;
+}
+.login .remember {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  font-weight: 500;
+}
+.login .row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.login input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+}
+.textlink {
+  color: var(--accent);
+  font-weight: 600;
+}
+.textlink:hover {
+  text-decoration: underline;
+}
+.pw > div {
+  position: relative;
+}
+.pw input:not([type="checkbox"]) {
+  padding-right: 48px;
+  width: 100%;
+}
+.pw .icon {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.login form.stack {
+  gap: 16px;
+}
+.login form input:not([type="checkbox"]) {
+  font-size: 16px;
+  min-height: 44px;
+}
+.login section > small {
+  text-align: center;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+
+.login .remember {
+  white-space: nowrap;
+  flex: 0 0 auto;
+  width: auto;
+  gap: 6px;
+}
+.login .row {
+  font-size: 13px;
+  justify-content: space-between;
+}
+.login .row label {
+  font-size: inherit;
+}
+.login .row input[type="checkbox"] {
+  margin: 0;
+}
+.login form {
+  min-width: 0;
+}
