@@ -1,0 +1,62 @@
+import { get, put, BlobPreconditionFailedError } from "@vercel/blob";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expire, openQueue, retentionMs } from "./queue";
+
+type Operation<T> = (db: ReturnType<typeof openQueue>) => T;
+const fileName = "testmate/runs.sqlite";
+const day = 86400000;
+
+// For a small queue, commit the SQLite snapshot only if no other invocation changed it.
+async function snapshot<T>(action: Operation<T>) {
+  const source = await get(fileName, { access: "private", useCache: false });
+  if (source && source.statusCode !== 200) throw new Error("Unexpected snapshot response");
+  const dir = mkdtempSync(join(tmpdir(), "testmate-"));
+  const file = join(dir, "queue.sqlite");
+  try {
+    if (source) writeFileSync(file, new Uint8Array(await new Response(source.stream).arrayBuffer()));
+    const db = openQueue(file);
+    let result: T;
+    let ttlDays: number;
+    try {
+      // Blob TTL is in whole days. Leave a one-day margin at the retention boundary.
+      expire(db, Date.now() + day);
+      result = action(db);
+      if (db.prepare("SELECT total_changes() AS n").get()?.n === 0) return result;
+      const oldest = db.prepare("SELECT min(created_at) AS oldest FROM runs").get()?.oldest;
+      const age = Math.max(0, Date.now() - Number(oldest ?? Date.now()) + 1000);
+      ttlDays = Math.max(1, Math.floor((retentionMs - age) / day));
+    } finally {
+      db.close();
+    }
+    await put(fileName, readFileSync(file), {
+      access: "private", addRandomSuffix: false, ttlDays,
+      ...(source ? { allowOverwrite: true, ifMatch: source.blob.etag } : { allowOverwrite: false }),
+    });
+    return result;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+export async function withQueue<T>(action: Operation<T>): Promise<T> {
+  if (process.env.VERCEL) {
+    if (process.env.VERCEL_ENV !== "production") throw new Error("Production storage required");
+    for (let i = 0; ; i++) {
+      try {
+        return await snapshot(action);
+      } catch (error) {
+        if (!(error instanceof BlobPreconditionFailedError) || i >= 3) throw error;
+      }
+    }
+  }
+  mkdirSync(".testmate", { recursive: true, mode: 0o700 });
+  const db = openQueue(".testmate/runs.sqlite");
+  try {
+    expire(db);
+    return action(db);
+  } finally {
+    db.close();
+  }
+}

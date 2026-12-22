@@ -25,42 +25,6 @@ export const navigation: NavigationItem[] = [
   { label: "Settings", href: "/settings", icon: Settings2 },
 ];
 
-export const executionHistory = [
-  {
-    id: "runner-full",
-    trigger: "Portal validation",
-    env: "qa",
-    project: "all projects",
-    suite: "@reference",
-    status: "Finished",
-    result: "Passed",
-    tests: "12 / 12",
-    duration: "1.3m",
-  },
-  {
-    id: "runner-smoke",
-    trigger: "Runner smoke",
-    env: "qa",
-    project: "chromium",
-    suite: "@reference",
-    status: "Finished",
-    result: "Passed",
-    tests: "3 / 3",
-    duration: "1.2m",
-  },
-  {
-    id: "local-dev",
-    trigger: "Manual request",
-    env: "qa",
-    project: "chromium",
-    suite: "@smoke",
-    status: "Staged",
-    result: "Ready",
-    tests: "queued",
-    duration: "--",
-  },
-];
-
 export const artifactChannels = [
   {
     label: "Realtime Events",
@@ -172,7 +136,7 @@ export const settingsRows = [
   {
     label: "Execution API",
     value: "POST /api/executions",
-    detail: "Stages validated requests and returns runner command metadata.",
+    detail: "Manual preview. Remote runs use the authenticated /api/runs endpoints.",
   },
   {
     label: "Deployment mode",
@@ -182,13 +146,13 @@ export const settingsRows = [
   {
     label: "Remote execution",
     value: "worker required",
-    detail: "Vercel stages requests; an external worker should run Playwright.",
+    detail: "Start npm run agent from the Playwright checkout. History is kept for up to 10 days.",
   },
 ];
 
 export const summaryCards: Array<{ label: string; value: string; icon: LucideIcon; tone: "green" | "blue" | "amber" | "slate" }> = [
-  { label: "Execution API", value: "staging", icon: ShieldCheck, tone: "green" },
+  { label: "Execution API", value: "queue", icon: ShieldCheck, tone: "green" },
   { label: "Default Project", value: "chromium", icon: MonitorCog, tone: "blue" },
   { label: "Reporter", value: "JSONL", icon: FileJson, tone: "amber" },
-  { label: "Framework", value: "manual", icon: Boxes, tone: "slate" },
+  { label: "Framework", value: "agent", icon: Boxes, tone: "slate" },
 ];

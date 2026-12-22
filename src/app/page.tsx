@@ -1,18 +1,10 @@
 "use client";
 
-import {
-  Activity,
-  CheckCircle2,
-  CircleAlert,
-  Copy,
-  Play,
-  TerminalSquare,
-} from "lucide-react";
+import { Copy, Play, TerminalSquare } from "lucide-react";
+import { RunHistory, useOperator } from "@/components/run-history";
 import { useState } from "react";
 import { FieldLabel, MetricCard, PageHeader, Panel, StatusBadge } from "@/components/ui";
 import {
-  artifactChannels,
-  executionHistory,
   failureCategories,
   reportInputs,
   summaryCards,
@@ -20,48 +12,23 @@ import {
 import {
   browserProjects,
   previewCommand,
+  remoteTags,
   environments,
   type BrowserProject,
   type TestEnvironment,
 } from "@/lib/execution-contract";
 
-const timeline = [
-  {
-    label: "Request received",
-    detail: "Portal validates and normalizes the execution payload.",
-    status: "complete",
-    time: "00:00",
-  },
-  {
-    label: "Runner command resolved",
-    detail: "Environment, project, grep, workers, and headless flags are prepared.",
-    status: "complete",
-    time: "00:03",
-  },
-  {
-    label: "Reporter stream attached",
-    detail: "The portal expects framework events from the JSONL reporter channel.",
-    status: "active",
-    time: "01:18",
-  },
-  {
-    label: "Artifact collection",
-    detail: "HTML report, JSON results, traces, screenshots, and videos are collected after execution.",
-    status: "pending",
-    time: "--:--",
-  },
-];
-
 export default function Home() {
-  const [executionId, setExecutionId] = useState("portal-local-001");
+  const operator = useOperator();
+  const [executionId, setExecutionId] = useState("reference");
   const [environment, setEnvironment] = useState<TestEnvironment>("qa");
   const [grep, setGrep] = useState("@reference");
   const [project, setProject] = useState<BrowserProject>("chromium");
   const [workers, setWorkers] = useState(2);
   const [headless, setHeadless] = useState(true);
   const [copied, setCopied] = useState(false);
-  const [isStaging, setIsStaging] = useState(false);
-  const [requestStatus, setRequestStatus] = useState("Ready to stage a runner request.");
+  const [submitting, setSubmitting] = useState(false);
+  const [requestStatus, setRequestStatus] = useState("Choose a supported tag to run tests.");
 
   const executionRequest = { executionId, environment, project, grep, workers, headless };
   const { command: runnerCommand, error } = previewCommand(executionRequest);
@@ -77,31 +44,23 @@ export default function Home() {
     }
   }
 
-  async function stageExecution() {
-    setIsStaging(true);
-    setRequestStatus("Sending execution request to portal API.");
-
+  async function queueRun() {
+    setSubmitting(true);
+    setRequestStatus("Submitting run...");
     try {
-      const response = await fetch("/api/executions", {
+      const response = await fetch("/api/runs/enqueue", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(executionRequest),
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + operator.token },
+        body: JSON.stringify({ ...executionRequest, id: crypto.randomUUID() }),
       });
       const payload = await response.json();
-
-      if (!response.ok) {
-        throw new Error(payload.error ?? "Unable to stage execution request");
-      }
-
-      setRequestStatus(
-        `Execution ${payload.executionId} staged by API for ${payload.request.environment} with ${
-          payload.request.project === "all" ? "all projects" : payload.request.project
-        }.`
-      );
+      if (!response.ok) throw new Error(payload.error ?? "Unable to queue execution");
+      setRequestStatus("Queued " + payload.id + ". See execution history for progress.");
+      operator.refresh();
     } catch (error) {
-      setRequestStatus(error instanceof Error ? error.message : "Unable to stage execution request.");
+      setRequestStatus(error instanceof Error ? error.message : "Unable to queue execution.");
     } finally {
-      setIsStaging(false);
+      setSubmitting(false);
     }
   }
 
@@ -109,24 +68,25 @@ export default function Home() {
     <div>
       <PageHeader
         eyebrow="Execution Control"
-        title="Prepare a Playwright run"
-        description="Validate your request here, then run the command in your framework checkout. Staging does not start a browser."
+        title="Run Playwright tests"
+        description="Connect with your operator token and start the agent on your test machine. You can also copy a command to run manually."
       />
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[360px_1fr]">
         <aside className="space-y-6">
-          <Panel title="Runner Request" description="Parameters sent to the framework runner.">
+          <Panel title="Runner Request" description="Select a suite and browser for this run.">
             <fieldset
-              disabled={isStaging}
+              disabled={submitting}
               onChange={() => {
                 setCopied(false);
-                setRequestStatus("Ready to stage a runner request.");
+                setRequestStatus("Choose a supported tag to run tests.");
               }}
               className="min-w-0 space-y-4 p-4"
             >
               <label className="block">
-                <FieldLabel>Execution ID</FieldLabel>
+                <FieldLabel>Run label</FieldLabel>
                 <input
+                  maxLength={80}
                   value={executionId}
                   onChange={(event) => setExecutionId(event.target.value)}
                   className="mt-1 h-10 w-full rounded-md border border-[var(--line)] bg-white px-3 text-sm outline-none ring-[#2f7477]/20 transition focus:border-[var(--teal)] focus:ring-4"
@@ -162,8 +122,9 @@ export default function Home() {
               </div>
 
               <label className="block">
-                <FieldLabel>Suite Filter</FieldLabel>
+                <FieldLabel>Suite filter</FieldLabel>
                 <input
+                  list="remote-tags"
                   value={grep}
                   onChange={(event) => setGrep(event.target.value)}
                   className="mt-1 h-10 w-full rounded-md border border-[var(--line)] bg-white px-3 font-mono text-sm outline-none ring-[#2f7477]/20 transition focus:border-[var(--teal)] focus:ring-4"
@@ -171,6 +132,7 @@ export default function Home() {
               </label>
 
               <label className="block">
+                <datalist id="remote-tags">{remoteTags.map(tag => <option key={tag} value={tag} />)}</datalist>
                 <FieldLabel>Parallel Workers</FieldLabel>
                 <input
                   type="number"
@@ -193,16 +155,16 @@ export default function Home() {
               </label>
 
               <button
-                onClick={stageExecution}
-                disabled={isStaging || !!error}
-                className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[var(--teal)] px-4 text-sm font-semibold text-white transition hover:bg-[#286365] disabled:cursor-wait disabled:opacity-70"
+                onClick={queueRun}
+                disabled={submitting || !!error || !operator.token || !remoteTags.includes(grep)}
+                className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[var(--teal)] px-4 text-sm font-semibold text-white transition hover:bg-[#286365] disabled:cursor-not-allowed disabled:opacity-70"
               >
                 <Play size={16} aria-hidden="true" />
-                {isStaging ? "Staging Request" : "Stage Execution Request"}
+                {submitting ? "Submitting..." : "Run tests"}
               </button>
 
               <div className="rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-sm text-[#3b4656]">
-                <span role="status">{error ?? requestStatus}</span>
+                <span role="status">{error ?? (!operator.token ? "Connect with your operator token to queue a run." : !remoteTags.includes(grep) ? "For remote runs use " + remoteTags.join(", ") : requestStatus)}</span>
               </div>
             </fieldset>
           </Panel>
@@ -220,7 +182,7 @@ export default function Home() {
                 {error ?? runnerCommand}
               </pre>
               <button
-                disabled={!runnerCommand || isStaging}
+                disabled={!runnerCommand || submitting}
                 onClick={copyCommand}
                 className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-md border border-white/15 px-3 text-sm font-medium text-white transition hover:bg-white/10"
               >
@@ -239,37 +201,7 @@ export default function Home() {
             })}
           </div>
 
-          <Panel title="Example execution lifecycle" description={`${executionId} - ${environment} - ${grep} - ${project === "all" ? "browser matrix" : project}`}>
-            <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px]">
-              <div className="border-b border-[var(--line-soft)] p-4 lg:border-b-0 lg:border-r">
-                <div className="space-y-4">
-                  {timeline.map((item) => (
-                    <div key={item.label} className="grid grid-cols-[28px_1fr_auto] gap-3">
-                      <StatusDot status={item.status} />
-                      <div>
-                        <div className="text-sm font-semibold">{item.label}</div>
-                        <div className="text-sm text-[var(--muted)]">{item.detail}</div>
-                      </div>
-                      <div className="font-mono text-xs text-[var(--muted)]">{item.time}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="p-4">
-                <h4 className="text-sm font-semibold">Artifact Channels</h4>
-                <div className="mt-3 space-y-2 text-sm">
-                  {artifactChannels.map((item) => (
-                    <div key={item.path} className="rounded-md border border-[var(--line-soft)] px-3 py-2">
-                      <div className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">{item.label}</div>
-                      <div className="mt-1 font-mono text-xs text-[#3b4656]">{item.path}</div>
-                      <div className="mt-1 text-xs text-[var(--muted)]">{item.source}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </Panel>
+          <RunHistory operator={operator} />
 
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
             <Panel title="Report Inputs" description="Dashboard sections map to framework artifacts first.">
@@ -297,64 +229,8 @@ export default function Home() {
             </Panel>
           </div>
 
-          <Panel title="Sample executions" description="Example data. Staged requests are not saved.">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[860px] border-collapse text-left text-sm">
-                <thead className="bg-[var(--surface)] text-xs uppercase tracking-wide text-[var(--muted)]">
-                  <tr>
-                    <th className="px-4 py-3 font-semibold">Run ID</th>
-                    <th className="px-4 py-3 font-semibold">Trigger</th>
-                    <th className="px-4 py-3 font-semibold">Environment</th>
-                    <th className="px-4 py-3 font-semibold">Browser Project</th>
-                    <th className="px-4 py-3 font-semibold">Suite</th>
-                    <th className="px-4 py-3 font-semibold">Tests</th>
-                    <th className="px-4 py-3 font-semibold">Duration</th>
-                    <th className="px-4 py-3 font-semibold">Result</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {executionHistory.map((run) => (
-                    <tr key={run.id} className="border-t border-[var(--line-soft)]">
-                      <td className="px-4 py-3 font-mono text-xs">{run.id}</td>
-                      <td className="px-4 py-3">{run.trigger}</td>
-                      <td className="px-4 py-3">{run.env}</td>
-                      <td className="px-4 py-3">{run.project}</td>
-                      <td className="px-4 py-3 font-mono text-xs">{run.suite}</td>
-                      <td className="px-4 py-3">{run.tests}</td>
-                      <td className="px-4 py-3">{run.duration}</td>
-                      <td className="px-4 py-3"><StatusBadge value={run.result} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Panel>
         </section>
       </div>
-    </div>
-  );
-}
-
-function StatusDot({ status }: { status: string }) {
-  if (status === "complete") {
-    return (
-      <div className="mt-0.5 flex size-6 items-center justify-center rounded-full bg-[#e7f5ee] text-[#166943]">
-        <CheckCircle2 size={15} aria-hidden="true" />
-      </div>
-    );
-  }
-
-  if (status === "active") {
-    return (
-      <div className="mt-0.5 flex size-6 items-center justify-center rounded-full bg-[#e8f0ff] text-[#285aa7]">
-        <Activity size={15} aria-hidden="true" />
-      </div>
-    );
-  }
-
-  return (
-    <div className="mt-0.5 flex size-6 items-center justify-center rounded-full bg-[#fff4dc] text-[#956111]">
-      <CircleAlert size={15} aria-hidden="true" />
     </div>
   );
 }

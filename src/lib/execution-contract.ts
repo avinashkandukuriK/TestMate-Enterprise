@@ -1,4 +1,5 @@
-﻿export const environments = ["qa", "uat", "stage", "prod"] as const;
+﻿export const remoteTags = ["@reference", "@smoke", "@negative", "@web"];
+export const environments = ["qa", "uat", "stage", "prod"] as const;
 export const browserProjects = ["all", "chromium", "firefox", "webkit", "mobile-chrome"] as const;
 
 export type TestEnvironment = (typeof environments)[number];
