@@ -51,7 +51,11 @@ export async function POST(request: Request, context: { params: Promise<{ action
       }
       return reply({ error: "Invalid action" }, 400);
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof Error) {
+      const message = error.message.replace(/https?:[^\s]+/g, "[url]").replace(/vercel_blob_[^\s]+/gi, "[credential]");
+      console.error("Queue storage failure", action, error.name, message.slice(0, 180));
+    }
     return reply({ error: "Queue unavailable. Check the database connection." }, 503);
   }
 }
