@@ -256,10 +256,17 @@ export function ping(
   os: string,
   version = "",
   projects: string[] = [],
+  renew = 0,
 ) {
+  // Skip the write while the record is recent and unchanged. An unchanged
+  // database is not uploaded again in hosted mode.
   db.prepare(
-    "INSERT INTO agents(name,os,seen,version,projects) VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET seen=excluded.seen,os=excluded.os,version=excluded.version,projects=excluded.projects",
-  ).run(name, os, Date.now(), version, JSON.stringify(projects));
+    `INSERT INTO agents(name,os,seen,version,projects) VALUES(?,?,?,?,?)
+    ON CONFLICT(name) DO UPDATE SET
+      seen=excluded.seen,os=excluded.os,version=excluded.version,projects=excluded.projects
+    WHERE agents.seen <= excluded.seen - ? OR agents.os IS NOT excluded.os
+      OR agents.version IS NOT excluded.version OR agents.projects IS NOT excluded.projects`,
+  ).run(name, os, Date.now(), version, JSON.stringify(projects), renew);
 }
 export function agents(db: DatabaseSync) {
   return db

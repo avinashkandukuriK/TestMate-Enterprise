@@ -2,6 +2,7 @@ import { authorize, modify, PolicyError, visible } from "@/lib/workspace-store";
 import { blocked } from "@/lib/policy";
 import { expire } from "@/lib/queue";
 import { withQueue } from "@/lib/database";
+import { timing } from "@/lib/timing";
 import { parseExecutionRequest, remoteTags } from "@/lib/execution-contract";
 import {
   ping,
@@ -189,15 +190,18 @@ export async function POST(
 
   try {
     return await queue((db) => {
-      if (agent) ping(db, agent.name, agent.os, agent.version, agent.projects);
+      const { idleWait, renew, offlineAfter } = timing();
+      if (agent)
+        ping(db, agent.name, agent.os, agent.version, agent.projects, renew);
       if (action === "heartbeat") return reply({ ok: true });
       if (action === "claim" && agent) {
         const sync = config.syncRequested;
         if (config.stopped.includes(agent.name))
-          return reply({ job: null, sync });
+          return reply({ job: null, sync, idleWait });
         return reply({
           job: claim(db, agent.name, agent.targets, agent.projects),
           sync,
+          idleWait,
         });
       }
       if (action === "history")
@@ -212,6 +216,7 @@ export async function POST(
               ? historyPage(db, cursor)
               : { runs: history(db) }),
           agents: agents(db),
+          offlineAfter,
           ...(cursor === Number.MAX_SAFE_INTEGER ||
           (cursor === undefined && detail === undefined)
             ? {
