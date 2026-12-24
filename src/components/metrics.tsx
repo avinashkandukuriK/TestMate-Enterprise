@@ -48,8 +48,10 @@ export function stats(rows: Run[]) {
     tests,
   };
 }
+export const statusName = (status: string) =>
+  status === "NOT_STARTED" ? "could not start" : status.toLowerCase();
 export function Badge({ status }: { status: string }) {
-  return <span className={"badge " + status}>{status.toLowerCase()}</span>;
+  return <span className={"badge " + status}>{statusName(status)}</span>;
 }
 export function Refresh() {
   const { loading, refresh } = usePortal();

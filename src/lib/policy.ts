@@ -36,6 +36,7 @@ export type Profile = {
   browsers: BrowserProject[];
   url: string;
   api: string;
+  localOnly?: boolean;
 };
 export type Case = { name: string; tags: string[]; projects: string[] };
 export type Config = {
@@ -54,6 +55,7 @@ export type Config = {
   synced: number;
   syncRequested: number;
   source: string;
+  github?: boolean;
 };
 export function standard(): Config {
   const profile = (): Profile => ({
@@ -137,6 +139,36 @@ export function normalize(c: Config, v: ExecutionRequest) {
     workers: Math.min(v.workers, limit(c, environment)),
   };
 }
+// Catches the obvious cases. Mark other internal environments as Local only.
+export function privateAddress(value: string) {
+  if (!URL.canParse(value)) return false;
+  const host = new URL(value).hostname.replace(/^\[|\]$/g, "");
+  if (host.includes(":")) return /^(::1?$|::ffff:|f[cd]|fe[89ab])/i.test(host);
+  if (/^[\d.]+$/.test(host))
+    return /^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(
+      host,
+    );
+  return (
+    !host.includes(".") ||
+    /\.(local|localhost|internal|intranet|lan|corp|home|home\.arpa)$/.test(host)
+  );
+}
+export function githubBlocked(c: Config, env: TestEnvironment) {
+  const e = c.profiles[env];
+  if (!c.github) return "Runs on GitHub are not set up on this portal.";
+  if (e.localOnly) return env.toUpperCase() + " is set to Local only.";
+  if (privateAddress(e.url) || privateAddress(e.api))
+    return (
+      env.toUpperCase() + " has a private address that GitHub cannot reach."
+    );
+  return "";
+}
+// GitHub is the default. Local applies when it is chosen or the only option.
+export function settle(c: Config, v: ExecutionRequest): ExecutionRequest {
+  return v.place === "local" || githubBlocked(c, v.environment)
+    ? { ...v, place: "local" }
+    : { ...v, place: "github", headless: true };
+}
 export function blocked(c: Config, v: ExecutionRequest, role: Role) {
   if (c.rights ? !c.rights.includes("run") : role === "Viewer")
     return "Viewers cannot submit executions.";
@@ -147,6 +179,10 @@ export function blocked(c: Config, v: ExecutionRequest, role: Role) {
   if (!allowed(c, v.environment, v.grep, v.project))
     return "This project or test type is not permitted in the environment.";
   if (v.workers > limit(c, v.environment)) return "Worker limit exceeded.";
+  if (v.place === "github") {
+    if (!v.headless) return "The browser is always hidden on GitHub.";
+    return githubBlocked(c, v.environment);
+  }
   return "";
 }
 export const leads = (role: Role) =>

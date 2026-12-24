@@ -496,14 +496,11 @@ details[open] b:before {
   .historyTable td:nth-child(even) {
     text-align: right;
   }
-  .historyTable td:nth-child(5)::before {
+  .historyTable td:nth-child(6)::before {
     content: "P / F / S · ";
     color: var(--muted);
   }
-  .historyTable td:nth-child(6) .meter {
-    margin-left: auto;
-  }
-  .historyTable td:nth-child(9) {
+  .historyTable td:nth-child(10) {
     grid-column: 1/-1;
   }
   .historyTable .tools {

@@ -12,6 +12,8 @@ export interface ExecutionRequest {
   grep: string;
   workers: number;
   headless: boolean;
+  // Leave out for a local runner.
+  place?: "github" | "local";
 }
 
 export interface StagedExecution {
@@ -121,6 +123,14 @@ function parseHeadless(value: unknown): boolean {
   return value;
 }
 
+function parsePlace(value: unknown) {
+  if (value !== undefined && value !== "github" && value !== "local") {
+    throw new Error("place must be github or local");
+  }
+
+  return value;
+}
+
 export function parseExecutionRequest(body: unknown): ExecutionRequest {
   if (!isObject(body)) {
     throw new Error("request body must be an object");
@@ -155,6 +165,7 @@ export function parseExecutionRequest(body: unknown): ExecutionRequest {
     grep,
     workers: parseWorkers(body.workers),
     headless: parseHeadless(body.headless),
+    ...(parsePlace(body.place) === "github" ? { place: "github" as const } : {}),
   };
 }
 

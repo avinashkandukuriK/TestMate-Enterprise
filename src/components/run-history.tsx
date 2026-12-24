@@ -1,5 +1,5 @@
 "use client";
-import { blocked } from "@/lib/policy";
+import { blocked, settle } from "@/lib/policy";
 import { useState, Suspense } from "react";
 import Link from "@/components/project-link";
 import { useSearchParams } from "next/navigation";
@@ -17,10 +17,12 @@ import {
   csv,
   complete,
   statusOf,
+  statusName,
 } from "./metrics";
 import { tagOf } from "@/lib/policy";
 import { projects, suites, profiles } from "@/lib/portal-data";
 import { ReportButtons } from "./report-buttons";
+import { placeName, again } from "./progress";
 
 function RunTable({
   rows,
@@ -38,6 +40,7 @@ function RunTable({
             {[
               "Execution",
               "Status",
+              "Runs on",
               "Environment",
               "Browser / API",
               "Pass / Fail / Skip",
@@ -65,6 +68,7 @@ function RunTable({
                 <td>
                   <Badge status={r.status} />
                 </td>
+                <td>{placeName(r)}</td>
                 <td>{r.request.environment.toUpperCase()}</td>
                 <td>{projects[r.request.project]}</td>
                 <td>
@@ -79,7 +83,7 @@ function RunTable({
                     />
                   )}
                 </td>
-                <td>{r.status === "QUEUED" ? "—" : duration(r.duration_ms)}</td>
+                <td>{r.duration_ms ? duration(r.duration_ms) : "—"}</td>
                 {!compact && (
                   <>
                     <td>{date(r.created_at)}</td>
@@ -88,13 +92,15 @@ function RunTable({
                         {complete(r) && <ReportButtons run={r} small />}
                         {config.rights?.includes("run") && (
                           <button
-                            disabled={!!blocked(config, r.request, role)}
+                            disabled={
+                              !!blocked(config, settle(config, again(r)), role)
+                            }
                             title={
-                              blocked(config, r.request, role) ||
+                              blocked(config, settle(config, again(r)), role) ||
                               "Review settings before submitting"
                             }
                             className="link"
-                            onClick={() => launch(r.request)}
+                            onClick={() => launch(again(r))}
                           >
                             {" "}
                             Run again
@@ -135,6 +141,8 @@ const statuses = [
   "FAILED",
   "PASSED",
   "INTERRUPTED",
+  "NOT_STARTED",
+  "CANCELLED",
   "ACTIVE",
 ];
 export function RunHistory({ compact = false }: { compact?: boolean }) {
@@ -314,7 +322,7 @@ function Workspace({ compact }: { compact: boolean }) {
               aria-pressed={s === get("status")}
               onClick={() => apply("status", s)}
             >
-              {s.toLowerCase() || "All"} ·{" "}
+              {statusName(s) || "All"} ·{" "}
               {rows.filter((r) => match(r, s)).length}
             </button>
           ))}
@@ -339,6 +347,7 @@ function Workspace({ compact }: { compact: boolean }) {
                   "Passed",
                   "Failed",
                   "Skipped",
+                  "Runs on",
                 ],
                 ...filtered.map((r) => {
                   const m = stats([r]);
@@ -355,6 +364,7 @@ function Workspace({ compact }: { compact: boolean }) {
                     m.passed,
                     m.failed,
                     m.skipped,
+                    placeName(r),
                   ];
                 }),
               ])

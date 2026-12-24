@@ -19,9 +19,9 @@ export function ReportButtons({
     run.expires && run.expires <= now
       ? "Expired"
       : run.report ||
-        (["PASSED", "FAILED", "INTERRUPTED"].includes(run.status)
-          ? "Unavailable"
-          : "Pending");
+        (["QUEUED", "RUNNING"].includes(run.status)
+          ? "Pending"
+          : "Unavailable");
   async function show(save: boolean) {
     const win = save ? null : window.open("about:blank", "_blank");
     if (!save && !win) {

@@ -587,8 +587,13 @@ details[open] > summary > svg:last-child {
   background: #e5f0ff;
   color: #2254a1;
 }
+.CANCELLED {
+  background: #e9eef4;
+  color: #40536d;
+}
 .FAILED,
 .INTERRUPTED,
+.NOT_STARTED,
 .TIMEDOUT,
 .err {
   color: #a42632;
@@ -723,5 +728,112 @@ dialog::backdrop {
   }
   .snippet {
     padding: 10px;
+  }
+}
+
+.note {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #e5f0ff;
+  color: #1b4380;
+}
+.places {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.places legend {
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.places label {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #dce4ec;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.places label:has(:checked) {
+  border-color: var(--accent);
+  background: #eef9f7;
+}
+.places label:has(:disabled) {
+  background: #f4f7fb;
+  cursor: not-allowed;
+}
+.places label input[type="radio"] {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 2px 0 0;
+  padding: 0;
+  flex: none;
+  accent-color: var(--accent);
+}
+.places small {
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
+}
+.progress {
+  display: grid;
+  gap: 14px;
+  margin: 20px 0;
+  padding: 20px;
+  list-style: none;
+  background: #fff;
+  border: 1px solid #dce4ec;
+  border-radius: 12px;
+}
+.progress li {
+  display: flex;
+  gap: 12px;
+  min-height: 26px;
+  color: #576984;
+}
+.progress li > span {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #e9eef4;
+  color: #40536d;
+  font-size: 13px;
+  font-weight: 600;
+}
+.progress svg {
+  width: 15px;
+}
+.progress .done,
+.progress .now {
+  color: var(--ink);
+}
+.progress .now {
+  font-weight: 600;
+}
+.progress .done > span {
+  background: var(--accent);
+  color: #fff;
+}
+.progress .now > span {
+  background: #1f4e97;
+  color: #fff;
+}
+.progress small {
+  display: block;
+  font-weight: 400;
+}
+@media (min-width: 601px) {
+  .historyTable :is(th, td) {
+    padding-inline: 6px;
+  }
+  /* The date and time take two lines, which leaves room for the actions. */
+  .historyTable td:nth-child(9) {
+    min-width: 88px;
+    white-space: normal;
   }
 }

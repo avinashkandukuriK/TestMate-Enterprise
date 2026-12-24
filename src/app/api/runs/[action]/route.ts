@@ -4,11 +4,13 @@ import { expire } from "@/lib/queue";
 import { withQueue } from "@/lib/database";
 import { timing } from "@/lib/timing";
 import { parseExecutionRequest, remoteTags } from "@/lib/execution-contract";
+import { checkGithub } from "@/lib/github-watch";
 import {
   ping,
   agents,
   reportJob,
   finishReport,
+  cancel,
   claim,
   enqueue,
   history,
@@ -42,7 +44,7 @@ export async function POST(
   ].includes(action);
   if (
     !machine &&
-    !["history", "enqueue", "report", "settings"].includes(action)
+    !["history", "enqueue", "cancel", "report", "settings"].includes(action)
   )
     return reply({ error: "Unknown action" }, 404);
   let access;
@@ -79,6 +81,20 @@ export async function POST(
       expire(db, Date.now(), config.days * 86400000);
       return fn(db);
     }, key);
+  if (action === "cancel") {
+    if (!access.allowed.includes("run"))
+      return reply({ error: "Your role cannot cancel executions." }, 403);
+    try {
+      const { id } = await request.json();
+      if (!validId(id)) return reply({ error: "Invalid ID" }, 400);
+      const job = await queue((db) => cancel(db, id));
+      if (!job) return reply({ error: "This run already finished." }, 409);
+      if (config.github) void checkGithub();
+      return reply(job);
+    } catch {
+      return reply({ error: "The run could not be cancelled." }, 503);
+    }
+  }
   if (action === "publish" || action === "report") {
     try {
       const { id, lease, html } = await request.json();
@@ -189,7 +205,7 @@ export async function POST(
   }
 
   try {
-    return await queue((db) => {
+    const response = await queue((db) => {
       const { idleWait, renew, offlineAfter } = timing();
       if (agent)
         ping(db, agent.name, agent.os, agent.version, agent.projects, renew);
@@ -254,6 +270,9 @@ export async function POST(
       }
       return reply({ error: "Invalid action" }, 400);
     });
+    if (input && "data" in input && input.data.place === "github")
+      void checkGithub();
+    return response;
   } catch (error) {
     if (error instanceof Error) {
       const message = error.message
