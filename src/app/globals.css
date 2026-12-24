@@ -831,4 +831,9 @@ dialog::backdrop {
   .historyTable :is(th, td) {
     padding-inline: 6px;
   }
+  /* The date and time take two lines, which leaves room for the actions. */
+  .historyTable td:nth-child(9) {
+    min-width: 88px;
+    white-space: normal;
+  }
 }

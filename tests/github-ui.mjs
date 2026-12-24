@@ -211,11 +211,15 @@ try {
   await snap("history-phone");
   await page.setViewportSize({ width: 1440, height: 1000 });
   await snap("history");
-  expect(
-    await page
-      .locator(".historyTable")
-      .evaluate((table) => table.scrollWidth <= table.clientWidth),
-  ).toBeTruthy();
+  // Leave some room, because fonts differ between computers.
+  const spare = await page.locator(".historyTable").evaluate((box) => {
+    const table = box.querySelector("table");
+    table.style.width = "min-content";
+    const room = box.clientWidth - table.offsetWidth;
+    table.style.width = "";
+    return room;
+  });
+  expect(spare).toBeGreaterThan(20);
 
   // An environment that GitHub cannot reach.
   await page.goto("/projects/main/environments");
