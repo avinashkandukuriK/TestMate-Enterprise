@@ -17,6 +17,7 @@ import {
 } from "@/lib/workspace-store";
 import { roles, type Role } from "@/lib/policy";
 import { send } from "@/lib/account-mail";
+import { attempts, source } from "@/lib/limits";
 export const runtime = "nodejs";
 const minute = 60000,
   hour = 60 * minute,
@@ -106,16 +107,8 @@ async function limit(
   group: string,
   account: string,
 ) {
-  const ip = process.env.VERCEL
-    ? req.headers.get("x-vercel-forwarded-for") ||
-      req.headers.get("x-forwarded-for") ||
-      "unknown"
-    : "local";
   const limits = (s.config.limits ??= {});
-  for (const [key, max] of [
-    ["source:" + ip, 60],
-    ["account:" + group + account, group === "forgot" ? 4 : 10],
-  ] as const) {
+  for (const [key, max] of attempts(group, account, source(req.headers))) {
     const bucket = (limits[digest(key)] ??= {
       count: 0,
       until: Date.now() + 10 * minute,
