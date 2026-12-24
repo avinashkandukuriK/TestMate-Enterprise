@@ -142,6 +142,7 @@ function useWorkspace(user: Member, expire: () => void, scope: Scope) {
   const [drawer, setDrawer] = useState(false);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [now, setNow] = useState(0);
+  const [offlineAfter, setOfflineAfter] = useState(75000);
   const [display, setDisplay] = useState({
     zone: "UTC",
     locale: "en-US",
@@ -319,6 +320,7 @@ function useWorkspace(user: Member, expire: () => void, scope: Scope) {
       setRuns(data.runs.map((r: Run) => ({ ...r, projectKey: project.key })));
       label(data.projectRole);
       setAgents(data.agents || []);
+      setOfflineAfter(data.offlineAfter);
       if (data.workspace) {
         configure(data.workspace);
         setRole(data.role);
@@ -356,8 +358,23 @@ function useWorkspace(user: Member, expire: () => void, scope: Scope) {
   );
   useEffect(() => {
     if (!connected || loading || !project) return;
-    const timer = setTimeout(() => poll(), active ? 8000 : 30000);
-    return () => clearTimeout(timer);
+    // A background tab waits, then refreshes once when it is shown again.
+    let due = false;
+    const show = () => {
+      if (due && !document.hidden) poll();
+    };
+    const timer = setTimeout(
+      () => {
+        due = true;
+        show();
+      },
+      active ? 8000 : 30000,
+    );
+    document.addEventListener("visibilitychange", show);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", show);
+    };
   }, [active, connected, loading, queued, error, runs, project]);
 
   async function enqueue() {
@@ -434,7 +451,7 @@ function useWorkspace(user: Member, expire: () => void, scope: Scope) {
   }
   const available = agents.filter(
     (a) =>
-      now - a.seen < 75000 &&
+      now - a.seen < offlineAfter &&
       !config.stopped.includes(a.name) &&
       !runs.some(
         (r) =>
@@ -466,6 +483,7 @@ function useWorkspace(user: Member, expire: () => void, scope: Scope) {
     agents,
     online,
     now,
+    offlineAfter,
     fetchReport,
     display,
     date,

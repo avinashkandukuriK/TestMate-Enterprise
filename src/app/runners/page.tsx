@@ -7,8 +7,17 @@ import { usePortal, type Agent } from "@/components/portal-shell";
 import { numberOf, Refresh, complete } from "@/components/metrics";
 import { Counts, Commit, Recent, Sheet, Toggle } from "@/components/management";
 export default function Runners() {
-  const { agents, project, connected, config, date, now, available, runs } =
-    usePortal();
+  const {
+    agents,
+    project,
+    connected,
+    config,
+    date,
+    now,
+    offlineAfter,
+    available,
+    runs,
+  } = usePortal();
   const [view, show] = useState(""),
     [name, pick] = useState(""),
     [message, set] = useState("");
@@ -25,7 +34,7 @@ export default function Runners() {
     );
   const selected = agents.find((a) => a.name === name),
     list = runs.filter((r) => r.runner === name);
-  const offline = (a: Agent) => now - a.seen >= 75000;
+  const offline = (a: Agent) => now - a.seen >= offlineAfter;
   function age(a: Agent) {
     const secs = Math.max(0, Math.floor((now - a.seen) / 1000));
     return secs < 60
@@ -163,8 +172,12 @@ export default function Runners() {
               </div>
             )}
             <p className="hint">
-              A runner is offline after 75 seconds without a heartbeat. Pausing
-              a busy runner lets its current work finish.
+              A runner is offline after{" "}
+              {offlineAfter < 120000
+                ? offlineAfter / 1000 + " seconds"
+                : offlineAfter / 60000 + " minutes"}{" "}
+              without a heartbeat. Pausing a busy runner lets its current work
+              finish.
             </p>
           </section>
           {!available.length && (

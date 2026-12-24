@@ -35,6 +35,11 @@ try {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (err) => errors.push(err.message));
+  const cspErrors = [];
+  // The report window also has its own script-src, which is expected to block.
+  context.on("console", (m) => {
+    if (/directive: "(?!script-src)/i.test(m.text())) cspErrors.push(m.text());
+  });
   page.setDefaultTimeout(9000);
   const button = (name) => page.getByRole("button", { name, exact: true });
   const label = (name) =>
@@ -736,6 +741,33 @@ try {
     await page.goto("/");
     await page.waitForURL("**/projects/main/dashboard");
     await expect(page.locator(".switchName")).toContainText("Playwright");
+
+    const idle = await context.newPage();
+    await idle.clock.install();
+    let refreshes = 0;
+    idle.on("request", (r) => {
+      if (r.url().endsWith("/api/runs/history")) refreshes++;
+    });
+    const show = (hidden) =>
+      idle.evaluate((value) => {
+        Object.defineProperty(document, "hidden", {
+          configurable: true,
+          value,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, hidden);
+    await idle.goto("/projects/main/runners");
+    await expect(idle.getByText(/A runner is offline after/)).toBeVisible();
+    await idle.waitForLoadState("networkidle");
+    await show(true);
+    refreshes = 0;
+    await idle.clock.fastForward(120000);
+    await idle.clock.fastForward(120000);
+    expect(refreshes).toBe(0);
+    await show(false);
+    await expect.poll(() => refreshes).toBeGreaterThan(0);
+    await idle.close();
+
     console.log(
       "Passed project onboarding, roles, isolation, preview, multi-tab and archive tests",
     );
@@ -756,6 +788,27 @@ try {
     await auth(qa);
     await expect(page.getByText(/No active projects assigned/)).toBeVisible();
     await expect(button("New execution")).toHaveCount(0);
+
+    const headers = (await page.request.get("/")).headers();
+    expect(headers["x-content-type-options"]).toBe("nosniff");
+    expect(headers["x-frame-options"]).toBe("DENY");
+    expect(headers["content-security-policy"]).toContain(
+      "frame-ancestors 'none'",
+    );
+
+    process.env.TESTMATE_TRUST_PROXY = "1";
+    const attempt = async (from, value) =>
+      (
+        await operator.api.post("/api/auth/login", {
+          headers: { "X-Forwarded-For": "198.51.100.1, " + from },
+          data: { email: operator.email, password: value },
+        })
+      ).status();
+    for (let i = 0; i < 10; i++)
+      expect(await attempt("203.0.113.9", "wrong")).toBe(401);
+    expect(await attempt("203.0.113.9", password)).toBe(429);
+    expect(await attempt("192.0.2.4", password)).toBe(200);
+    expect(cspErrors).toEqual([]);
     expect(errors).toEqual([]);
     console.log("Portal workflow passed on desktop, tablet and mobile");
   } catch (error) {

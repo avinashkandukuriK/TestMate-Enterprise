@@ -1,10 +1,10 @@
 # TestMate Portal login
 
-**Phase 1 · Email and password login · Local implementation**
+**Phase 1 · Email and password login · In use**
 
 Team members will sign in with their email address and password. A Team Admin controls who can join and what each member can do. Users will no longer need to copy an access key into the portal.
 
-See [setup instructions](../../README.md) for configuration. Deployment and migration are separate steps. The implementation uses the existing private workspace store, Node scrypt with a per-password salt, opaque HttpOnly session cookies and Nodemailer over TLS. The Supabase evaluation below remains an optional alternative. No external database is required.
+See [setup instructions](../../README.md) for configuration. Deployment and migration are separate steps. The implementation uses the existing private workspace store, Node scrypt with a per-password salt, opaque HttpOnly session cookies and Nodemailer over TLS. The Supabase evaluation below is kept as background only and is not planned. No external database is required.
 
 ### Deployment checklist
 
@@ -14,7 +14,7 @@ See [setup instructions](../../README.md) for configuration. Deployment and migr
 4. Verify a report, a new execution and recovery mail. Retire old human secrets. If delivery fails after invitation creation, retry from Manage. Public recovery always shows the same response. Check server logs for delivery failures.
 5. Run `npm run check`, `node --test tests/*.test.mjs` and `npm run test:ui`. The browser suite captures mail locally and never requires a live email address.
 
-**Operating limits.** One workspace snapshot holds private credentials and session metadata. Use only private storage, restrict access to backups and expect conditional-write conflicts under concurrent load. Retry a conflicting change after refresh. Sessions are capped at ten per account. Expired links and sessions are rejected on access and pruned on subsequent account writes. Shared source rate limits apply to local traffic. External breach-list lookup and centralized recovery for loss of every admin are outside this implementation. Keep a second active administrator.
+**Operating limits.** One workspace snapshot holds private credentials and session metadata. Use only private storage, restrict access to backups and expect conditional-write conflicts under concurrent load. Retry a conflicting change after refresh. Sessions are capped at ten per account. Expired links and sessions are rejected on access and pruned on subsequent account writes. Sign-in attempts are limited to 10 in ten minutes for each account and source address, with 100 for the account across all addresses and 60 for one address across all accounts. A self-hosted portal treats all traffic as one source unless `TESTMATE_TRUST_PROXY=1` is set behind a proxy. External breach-list lookup and centralized recovery for loss of every admin are outside this implementation. Keep a second active administrator.
 
 ## Scope
 
@@ -22,7 +22,7 @@ See [setup instructions](../../README.md) for configuration. Deployment and migr
 | --- | --- |
 | Invitation-only email and password login, activation and recovery | Google and Microsoft sign-in, SSO and MFA |
 | Remember me, session expiry, sign out and session revocation | Organization-specific sign-in policies |
-| Profile, password change, roles and team membership | Multiple projects, project permissions and custom roles |
+| Profile, password change, roles and team membership | Centralized recovery when every admin is locked out |
 | Preserve runner authentication, execution history and reports | Choosing a cloud execution provider |
 
 No public registration, shared portal accounts or administrator-assigned temporary passwords. Keep the current Playwright runner and execution infrastructure unchanged.
@@ -115,7 +115,7 @@ Confirm removal, deactivation and administrative role changes. Block removal, de
 
 ## Design background
 
-Supabase Auth and PostgreSQL are candidates pending approval. The portal remains on Next.js and Vercel. Existing execution storage and private Allure reports stay in place. No provider account or database is provisioned by this document.
+Supabase Auth and PostgreSQL were candidates and were not adopted. The portal remains on Next.js and Vercel. Existing execution storage and private Allure reports stay in place. No provider account or database is provisioned by this document.
 
 ```text
 Member browser → Next.js portal → Identity provider

@@ -11,7 +11,9 @@ Use Node 24 and `npm ci`. Human access is invitation-only. See the [login and ro
 3. Set your name and password. Sign in at the exact configured origin. Remove the setup secret and restart. Invite team members in Settings. Existing members require a fresh activation invitation.
 4. In the Playwright checkout configure `.env.runner` with the same runner token and `TESTMATE_URL=http://127.0.0.1:3000`. Start `npm run agent`. Local executions use `.testmate/runs.sqlite`.
 
-For validation, run node --test tests/*.test.mjs and npm run check. For browser checks, install Chromium with npx playwright install chromium, run npm run build, then npm run test:ui. The suite runs against a temporary local queue and simulates runner updates.
+For validation, run npm test and npm run check. For browser checks, install Chromium with npx playwright install chromium, run npm run build, then npm run test:ui. The suite runs against a temporary local queue and simulates runner updates.
+
+To use TestMate daily from a PC instead of for development, follow the [PC setup guide](docs/run-on-your-pc.md).
 
 ## Hosted operation
 
@@ -19,7 +21,13 @@ Use Node 24 and a **private** Vercel Blob store with production-only BLOB_READ_W
 
 The queue is intended for small teams. Each operation opens an embedded SQLite file. Vercel downloads a private snapshot and conditionally replaces it on changes using its ETag. Concurrent writers retry conflicts. A run waiting over one hour or missing heartbeats for two minutes becomes interrupted on the next request. It will not run again automatically.
 
-History uses cursor pages of up to 100 execution summaries across the retained window. The portal combines summaries for local filtering, sorting, export and analytics and requests full results when an execution opens. Local rows are removed on access at ten days. Hosted rows expire at nine days on access and the whole file has a lifetime based on its oldest run, rounded down to whole days. Newer runs may disappear earlier during inactivity. Keep the agent off when idle to conserve free operations. The agent uploads a private single-file Allure report, which may include stack traces, screenshots and attachments. Keep secrets out of test data and evidence. Reports have a maximum of nine whole days from upload and expire within ten days of submission. Local cleanup runs on access. Reports exceeding 32 MiB uncompressed or 4,000,000 base64 characters compressed stay local. Verify storage usage before scaling.
+History uses cursor pages of up to 100 execution summaries across the retained window. The portal combines summaries for local filtering, sorting, export and analytics and requests full results when an execution opens. Local rows are removed on access at ten days. Hosted rows expire at nine days on access and the whole file has a lifetime based on its oldest run, rounded down to whole days. Newer runs may disappear earlier during inactivity. An idle agent checks for work every 20 seconds for five minutes, then once a minute, and its availability is saved every five minutes. A runner is therefore shown as offline after seven minutes when hosted and after 75 seconds locally. Background browser tabs do not refresh. Stop the agent when no work is planned to conserve free operations. The agent uploads a private single-file Allure report, which may include stack traces, screenshots and attachments. Keep secrets out of test data and evidence. Reports have a maximum of nine whole days from upload and expire within ten days of submission. Local cleanup runs on access. Reports exceeding 32 MiB uncompressed or 4,000,000 base64 characters compressed stay local. Verify storage usage before scaling.
+
+## Sign-in limits and browser protection
+
+Failed and successful sign-ins count towards 10 attempts in ten minutes for one account from one address. A wider cap of 100 covers the account from all addresses. Vercel supplies the address. A self-hosted portal counts every visitor as one source by default. Set `TESTMATE_TRUST_PROXY=1` only when all traffic arrives through your own reverse proxy and the portal itself listens on 127.0.0.1. Otherwise a visitor can forge the address.
+
+Every response blocks framing by other sites, content type guessing and plugins. There is no script restriction, because an Allure report opened from the portal inherits it and needs its own scripts.
 
 ## HTTP contract
 
