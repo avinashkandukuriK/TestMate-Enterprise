@@ -1,5 +1,6 @@
 "use client";
-import { blocked } from "@/lib/policy";
+import { blocked, settle } from "@/lib/policy";
+import { Progress, again, isGithub, placeName } from "@/components/progress";
 import { useState, use } from "react";
 import Link from "@/components/project-link";
 import { usePortal, type Run } from "@/components/portal-shell";
@@ -129,7 +130,22 @@ const tabs = [
   "Configuration",
 ];
 function Detail({ run: r }: { run: Run }) {
-  const { date, launch, role, config } = usePortal();
+  const {
+    date,
+    launch,
+    role,
+    config,
+    project,
+    enqueue,
+    cancel,
+    sending,
+    notice,
+  } = usePortal();
+  const [problem, warn] = useState("");
+  const [stopping, stop] = useState(false);
+  const runs = config.rights?.includes("run"),
+    reason = blocked(config, settle(config, again(r)), role),
+    active = ["QUEUED", "RUNNING"].includes(r.status);
   const [tab, select] = useState(0),
     [filter, setFilter] = useState("All");
   const a = stats([r]),
@@ -148,19 +164,51 @@ function Detail({ run: r }: { run: Run }) {
         <div>
           <small>{n}</small>
           <h1>{v.executionId}</h1>
-          <Badge status={r.status} /> · {v.environment.toUpperCase()} ·{" "}
-          {projects[v.project]} · {duration(r.duration_ms)}
+          <Badge status={r.status} /> · {placeName(r)} ·{" "}
+          {v.environment.toUpperCase()} · {projects[v.project]} ·{" "}
+          {r.duration_ms ? duration(r.duration_ms) : "—"}
         </div>
         <div className="tools">
           <Refresh />
-          {config.rights?.includes("run") && (
-            <button
-              disabled={!!blocked(config, v, role)}
-              title={
-                blocked(config, v, role) || "Review settings before submitting"
-              }
+          {isGithub(r) && !!r.remote && project && (
+            <a
               className="secondary"
-              onClick={() => launch(v)}
+              href={
+                project.repository.replace(/\/$/, "") +
+                "/actions/runs/" +
+                r.remote
+              }
+              target="_blank"
+              rel="noreferrer"
+            >
+              View on GitHub
+            </a>
+          )}
+          {runs && active && (
+            <button
+              className="secondary"
+              disabled={stopping}
+              onClick={async () => {
+                stop(true);
+                warn("");
+                try {
+                  await cancel(r.id);
+                } catch (e) {
+                  warn((e as Error).message);
+                } finally {
+                  stop(false);
+                }
+              }}
+            >
+              {stopping ? "Cancelling…" : "Cancel run"}
+            </button>
+          )}
+          {runs && !active && (
+            <button
+              disabled={!!reason}
+              title={reason || "Review settings before submitting"}
+              className="secondary"
+              onClick={() => launch(again(r))}
             >
               {" "}
               Run again
@@ -169,6 +217,33 @@ function Detail({ run: r }: { run: Run }) {
           {tab !== 3 && <ReportButtons run={r} />}
         </div>
       </div>
+      {(problem || notice) && (
+        <p className="err" role="alert">
+          {problem || notice}
+        </p>
+      )}
+      {r.status === "NOT_STARTED" ? (
+        <div className="err stack" role="alert">
+          <strong>GitHub did not start this run</strong>
+          <span>{r.note}</span>
+          {runs && (
+            <div className="tools">
+              <button
+                className="primary"
+                disabled={
+                  sending || !!blocked(config, { ...v, place: "local" }, role)
+                }
+                onClick={() => void enqueue({ ...v, place: "local" })}
+              >
+                Run locally
+              </button>
+            </div>
+          )}
+        </div>
+      ) : (
+        r.note && <p className="note">{r.note}</p>
+      )}
+      <Progress run={r} />
       {complete(r) && (
         <div className="metrics">
           {(
@@ -209,25 +284,31 @@ function Detail({ run: r }: { run: Run }) {
               <br />
               {complete(r) ? "Completed" : "Updated"} · {date(r.updated_at)}
               <br />
-              Runner · {r.runner || "—"}
+              Runs on · {placeName(r)}
+              {!isGithub(r) && (
+                <>
+                  <br />
+                  Runner · {r.runner || "—"}
+                </>
+              )}
               <br />
               Flaky tests ·{" "}
               {a.tests.length && a.tests.every((t) => t.flaky !== undefined)
                 ? a.tests.filter((t) => t.flaky).length
                 : "—"}
             </p>
-            {r.status === "QUEUED" && (
+            {r.status === "QUEUED" && !isGithub(r) && (
               <Link className="jump" href="/runners">
                 Waiting for an available runner →
               </Link>
             )}
-            {r.status === "INTERRUPTED" && (
+            {r.status === "INTERRUPTED" && !r.note && (
               <p>Queue or runner timeout. Check the runner before retrying.</p>
             )}
             {r.status === "FAILED" && !a.failed && (
               <p>
-                The runner failed without reporting a failed test. Check runner
-                logs.
+                The runner failed without reporting a failed test. Check{" "}
+                {isGithub(r) ? "the run on GitHub" : "runner logs"}.
               </p>
             )}
             {a.failed > 0 && (
@@ -263,7 +344,9 @@ function Detail({ run: r }: { run: Run }) {
             {r.expires && <p>Available until {date(r.expires)}</p>}
             {r.report === "Unavailable" && (
               <p>
-                Check the local Allure results, runner version and upload size.
+                {isGithub(r)
+                  ? "GitHub sent no usable report for this run."
+                  : "Check the local Allure results, runner version and upload size."}
               </p>
             )}
             <div className="tools">
@@ -305,15 +388,19 @@ function Detail({ run: r }: { run: Run }) {
                 Download CSV
               </button>
             </div>
-            <strong>Runner folder</strong>
-            <CopyText text={"artifacts/runs/" + r.id + "/"} />
-            <CopyText
-              text={
-                "npx playwright show-report artifacts/runs/" +
-                r.id +
-                "/playwright-report"
-              }
-            />
+            {!isGithub(r) && (
+              <>
+                <strong>Runner folder</strong>
+                <CopyText text={"artifacts/runs/" + r.id + "/"} />
+                <CopyText
+                  text={
+                    "npx playwright show-report artifacts/runs/" +
+                    r.id +
+                    "/playwright-report"
+                  }
+                />
+              </>
+            )}
           </div>
         )}
         {tab === 4 && (

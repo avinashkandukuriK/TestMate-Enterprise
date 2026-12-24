@@ -20,7 +20,7 @@ import {
 } from "@/lib/portal-data";
 import type { ExecutionRequest } from "@/lib/execution-contract";
 
-import { standard, normalize, type Role } from "@/lib/policy";
+import { standard, normalize, settle, type Role } from "@/lib/policy";
 import { Gate, signOut, account } from "./account";
 import type { Member } from "@/lib/policy";
 import {
@@ -52,6 +52,9 @@ export type Run = {
   runner: string | null;
   report: string | null;
   expires: number | null;
+  remote: number | null;
+  stage: string | null;
+  note: string | null;
   id: string;
   status: string;
   created_at: number;
@@ -377,18 +380,18 @@ function useWorkspace(user: Member, expire: () => void, scope: Scope) {
     };
   }, [active, connected, loading, queued, error, runs, project]);
 
-  async function enqueue() {
+  async function enqueue(values = settle(config, draft)) {
     if (!accountId.current || busy.current || previewRole || !project) return;
     busy.current = true;
     setSending(true);
     setNotice("");
-    const key = JSON.stringify(draft);
+    const key = JSON.stringify(values);
     const credential = accountId.current;
     const id =
       pending.current?.key === key ? pending.current.id : crypto.randomUUID();
     pending.current = { key, id };
     try {
-      await call("enqueue", credential, { ...draft, id });
+      await call("enqueue", credential, { ...values, id });
     } catch (err) {
       if (accountId.current !== credential) return;
       const status = (err as { status?: number }).status;
@@ -408,6 +411,17 @@ function useWorkspace(user: Member, expire: () => void, scope: Scope) {
     setQueued(id);
     setDrawer(false);
     router.push(root + "/executions/" + id);
+    await refresh();
+  }
+  async function cancel(id: string) {
+    if (!accountId.current || previewRole || !project) return;
+    try {
+      await call("cancel", accountId.current, { id });
+    } catch (err) {
+      if ((err as { status?: number }).status === 401) return disconnect();
+      // Finished in the meantime. The refresh below shows the result.
+      if ((err as { status?: number }).status !== 409) throw err;
+    }
     await refresh();
   }
   const selected = runs.find((r) => r.id === queued);
@@ -502,6 +516,7 @@ function useWorkspace(user: Member, expire: () => void, scope: Scope) {
     notice,
     sending,
     enqueue,
+    cancel,
     selected,
     queued,
     user,
@@ -672,6 +687,9 @@ function SignedIn({
               </Link>
             )}
           </nav>
+          {project && state.config.github && (
+            <p className="agentLink">● GitHub runs are on</p>
+          )}
           {project && (
             <Link
               href={root + "/runners"}

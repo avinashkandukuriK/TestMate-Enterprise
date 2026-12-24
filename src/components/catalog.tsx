@@ -13,6 +13,7 @@ import {
   limit,
   tagOf,
   suiteAvailable,
+  githubBlocked,
   browsers,
   type Profile,
 } from "@/lib/policy";
@@ -443,6 +444,20 @@ function EnvironmentEditor({
               </label>
             </div>
             <small>Workspace limit · {config.max}</small>
+            <label className="ws-check">
+              <input
+                type="checkbox"
+                checked={!!profile.localOnly}
+                onChange={(e) =>
+                  update({ ...profile, localOnly: e.target.checked })
+                }
+              />
+              Local only
+            </label>
+            <small>
+              Choose this for an internal application. GitHub cannot reach it,
+              and a public repository shows its addresses to others.
+            </small>
             {profile.mode !== "API" && (
               <>
                 <h3>Allowed browsers</h3>
@@ -576,6 +591,16 @@ export function Environments() {
                     <div className="row ws-record">
                       Worker limit<b>{limit(config, e)}</b>
                     </div>
+                    {config.github && (
+                      <div className="row ws-record">
+                        Runs on
+                        <b>
+                          {githubBlocked(config, e)
+                            ? "Local only"
+                            : "GitHub or Local"}
+                        </b>
+                      </div>
+                    )}
                     <div className="row ws-record">
                       Latest run
                       <div>

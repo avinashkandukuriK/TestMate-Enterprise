@@ -1,3 +1,4 @@
+import { githubEnabled } from "./github";
 import { init, assigned, rights, type Registry, type Grant } from "./portfolio";
 import { writeVersion } from "./blob-version";
 import { get, head, put, BlobPreconditionFailedError } from "@vercel/blob";
@@ -232,6 +233,7 @@ export async function authorize(req: Request, machine: boolean) {
     days: Math.min(raw.days, limits.days),
     paused: raw.paused || limits.paused,
     revision: c.revision,
+    github: githubEnabled(key),
   };
   const role: Role =
     roles.find((r) => r === name) ??
@@ -268,6 +270,7 @@ export function visible(c: Config, role: Role): Config {
     synced,
     source,
     syncRequested,
+    github,
   } = c;
   return {
     rights,
@@ -284,6 +287,7 @@ export function visible(c: Config, role: Role): Config {
     synced,
     source,
     syncRequested,
+    github,
     members: role === "Team Admin" ? c.members.map(publicUser) : [],
   };
 }
@@ -334,6 +338,7 @@ function profile(v: Profile) {
     browsers: [...new Set(v.browsers)],
     url: endpoint(v.url),
     api: endpoint(v.api),
+    localOnly: v.localOnly === true,
   };
 }
 function toggle(list: string[], key: string, enabled: boolean) {

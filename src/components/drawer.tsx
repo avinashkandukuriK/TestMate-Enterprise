@@ -10,7 +10,14 @@ import {
 import { usePortal } from "@/components/portal-shell";
 import { Fields, CopyText } from "@/components/ui";
 import { useEffect, useRef } from "react";
-import { blocked, normalize, kind, choices } from "@/lib/policy";
+import {
+  blocked,
+  normalize,
+  kind,
+  choices,
+  settle,
+  githubBlocked,
+} from "@/lib/policy";
 import { suites } from "@/lib/portal-data";
 import { previewCommand } from "@/lib/execution-contract";
 
@@ -33,11 +40,13 @@ export function Drawer() {
     notice,
     selected,
   } = usePortal();
+  const github = settle(config, draft).place === "github";
+  const unavailable = githubBlocked(config, draft.environment);
   const preview = previewCommand(draft);
   const error =
     (previewRole ? "Preview is read-only." : "") ||
     preview.error ||
-    blocked(config, draft, role);
+    blocked(config, settle(config, draft), role);
   const command = error ? null : preview.command;
   const online = available.some((a) =>
     !a.projects?.length || draft.project === "all"
@@ -102,6 +111,42 @@ export function Drawer() {
             Environment · {draft.environment.toUpperCase()}
           </div>
           <fieldset className="stack" disabled={sending}>
+            {config.github && (
+              <fieldset className="places">
+                <legend>Run on</legend>
+                <label>
+                  <input
+                    type="radio"
+                    name="place"
+                    checked={github}
+                    disabled={!!unavailable}
+                    onChange={() => prepare({ ...draft, place: "github" })}
+                  />
+                  <span>
+                    <b>GitHub (default)</b>
+                    <small>
+                      {unavailable ||
+                        "Free online machine. Shows the stage, then the full results."}
+                    </small>
+                  </span>
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="place"
+                    checked={!github}
+                    onChange={() => prepare({ ...draft, place: "local" })}
+                  />
+                  <span>
+                    <b>Local</b>
+                    <small>
+                      Uses the runner on your PC. For internal apps, or to watch
+                      each test.
+                    </small>
+                  </span>
+                </label>
+              </fieldset>
+            )}
             <label>
               Execution name
               <input
@@ -140,9 +185,9 @@ export function Drawer() {
                 ))}
               </select>
             </label>
-            <Fields value={draft} onChange={prepare} />
+            <Fields value={draft} onChange={prepare} hidden={github} />
           </fieldset>
-          {connected && !online && (
+          {connected && !github && !online && (
             <p className="hint">
               No compatible idle runner. This run will wait in the queue for up
               to one hour.
@@ -165,7 +210,11 @@ export function Drawer() {
             {sending
               ? "Submitting..."
               : connected
-                ? "Run tests"
+                ? !config.github
+                  ? "Run tests"
+                  : github
+                    ? "Run tests on GitHub"
+                    : "Run tests locally"
                 : "Connect to run tests"}
           </button>
         </form>

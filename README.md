@@ -13,6 +13,10 @@ Use Node 24 and `npm ci`. Human access is invitation-only. See the [login and ro
 
 For validation, run npm test and npm run check. For browser checks, install Chromium with npx playwright install chromium, run npm run build, then npm run test:ui. The suite runs against a temporary local queue and simulates runner updates.
 
+## Run tests on GitHub
+
+A portal on your own PC can run tests on free GitHub machines by default, with a switch to the local runner. See [Runs on GitHub](docs/github-runs.md) for the setup and limits.
+
 ## Hosted operation
 
 Use Node 24 and a **private** Vercel Blob store with production-only BLOB_READ_WRITE_TOKEN. Set the exact HTTPS TESTMATE_ORIGIN with no trailing slash, TESTMATE_RUNNER_TOKEN, TESTMATE_ADMIN_EMAIL, a temporary separate TESTMATE_SETUP_SECRET, SMTP_URL (smtps:// with encoded credentials) and a verified SMTP_FROM address. Disable local mail. Use the setup script from a trusted operator shell with the production origin and setup secret, then remove the secret from both environments after activation and redeploy. Do not give preview deployments access to production data.
@@ -34,6 +38,7 @@ All endpoints use POST. The public /api/executions endpoint only prepares a manu
 | Endpoint | Credential | Behavior |
 | --- | --- | --- |
 | /api/runs/enqueue | Member except Viewer | Submit a request with a unique UUID id and a human-readable executionId label |
+| /api/runs/cancel | Member with permission to run | Stop a waiting or running execution |
 | /api/runs/history | Member | Read recent runs and test summaries |
 | /api/runs/claim | Runner | Claim the next available job and receive its lease |
 | /api/runs/update | Runner | Submit progress or final results using that lease |

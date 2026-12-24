@@ -13,7 +13,7 @@
     "lint": "eslint . --max-warnings=0",
     "check": "npm run lint && npm run build",
     "test": "node --test tests/*.test.mjs",
-    "test:ui": "node tests/portal-ui.mjs"
+    "test:ui": "node tests/portal-ui.mjs && node tests/github-ui.mjs"
   },
   "dependencies": {
     "@vercel/blob": "^3.0.1",

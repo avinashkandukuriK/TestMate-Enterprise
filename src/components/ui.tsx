@@ -107,8 +107,10 @@ export function Connection({ description }: { description: string }) {
 export function Fields({
   value: request,
   onChange,
+  hidden = false,
 }: {
   value: ExecutionRequest;
+  hidden?: boolean;
   onChange: (value: ExecutionRequest) => void;
 }) {
   const { config } = usePortal();
@@ -185,6 +187,10 @@ export function Fields({
         </label>
         {v.project === "api" || v.grep === "@api" ? (
           <p className="hint">API tests run without a browser.</p>
+        ) : hidden ? (
+          <p className="hint">
+            The browser is hidden on GitHub. To watch it, choose Local.
+          </p>
         ) : (
           <label className="toggle">
             Headless browser

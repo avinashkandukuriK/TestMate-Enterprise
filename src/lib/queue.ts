@@ -3,6 +3,9 @@ import type { ExecutionRequest } from "./execution-contract";
 
 export const retentionMs = 10 * 24 * 60 * 60 * 1000;
 
+// Runs without a place are local.
+const onGithub = "COALESCE(json_extract(request,'$.place'),'')='github'";
+
 export function openQueue(file: string) {
   const db = new DatabaseSync(file);
   db.exec(`PRAGMA busy_timeout=5000;
@@ -24,6 +27,12 @@ export function openQueue(file: string) {
       "runner TEXT",
       "report TEXT",
       "expires INTEGER",
+      // Used only by runs on GitHub: its run number, when TestMate sent the run,
+      // the current step, and why a run stopped.
+      "remote INTEGER",
+      "sent INTEGER",
+      "stage TEXT",
+      "note TEXT",
     ]) {
       if (!columns.some((c) => c.name === field.split(" ")[0]))
         db.exec("ALTER TABLE runs ADD COLUMN " + field);
@@ -69,9 +78,17 @@ export function expire(
   // Do not automatically replay tests with possible side effects.
   db.prepare(
     `UPDATE runs SET status='INTERRUPTED', lease=NULL, updated_at=?
-    WHERE (status='RUNNING' AND updated_at <= ?)
-       OR (status='QUEUED' AND created_at <= ?)`,
+    WHERE (status='RUNNING' AND updated_at <= ? AND NOT ${onGithub})
+       OR (status='QUEUED' AND created_at <= ? AND (lease IS NULL OR NOT ${onGithub}))`,
   ).run(now, now - 120000, now - 3600000);
+  // GitHub keeps testing while the portal is off, and keeps results for 3 days.
+  db.prepare(
+    `UPDATE runs SET lease=NULL, updated_at=?, stage=NULL,
+      status=CASE status WHEN 'CANCELLED' THEN status ELSE 'INTERRUPTED' END,
+      note=CASE status WHEN 'CANCELLED' THEN note
+        ELSE 'TestMate could not collect the results within three days.' END
+    WHERE ${onGithub} AND lease IS NOT NULL AND sent <= ?`,
+  ).run(now, now - 3 * 86400000);
 }
 
 export function enqueue(
@@ -98,7 +115,7 @@ export function claim(
   const job = db
     .prepare(
       `UPDATE runs SET status='RUNNING', lease=?, updated_at=?, started=?, runner=?
-    WHERE id = (SELECT id FROM runs WHERE status='QUEUED' AND (targets IS NULL OR ?=1)
+    WHERE id = (SELECT id FROM runs WHERE status='QUEUED' AND NOT ${onGithub} AND (targets IS NULL OR ?=1)
  AND (?='[]' OR json_extract(request,'$.project') IN (SELECT value FROM json_each(?)) OR
  (json_extract(request,'$.project')='all' AND ?=1))
  ORDER BY created_at, rowid LIMIT 1)
@@ -127,6 +144,18 @@ export function claim(
     : null;
 }
 
+// A local runner stops its tests when its next update is refused. A run on
+// GitHub keeps its lease until GitHub has been told to stop.
+export function cancel(db: DatabaseSync, id: string) {
+  return db
+    .prepare(
+      `UPDATE runs SET status='CANCELLED', stage=NULL, updated_at=?,
+        lease=CASE WHEN ${onGithub} THEN lease END
+      WHERE id=? AND status IN ('QUEUED','RUNNING') RETURNING id, status`,
+    )
+    .get(Date.now(), id);
+}
+
 export function history(
   db: DatabaseSync,
   before = Number.MAX_SAFE_INTEGER,
@@ -134,7 +163,7 @@ export function history(
 ) {
   return db
     .prepare(
-      `SELECT number,runner,started,report,expires,id,request,status,created_at,updated_at,duration_ms,tests
+      `SELECT number,runner,started,report,expires,id,request,status,created_at,updated_at,duration_ms,tests,remote,stage,note
     FROM runs WHERE number < ? ORDER BY number DESC LIMIT ?`,
     )
     .all(before, limit)
