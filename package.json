@@ -10,6 +10,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "pc": "node scripts/start-pc.mjs",
+    "pc:setup": "node scripts/setup-pc.mjs",
     "lint": "eslint . --max-warnings=0",
     "check": "npm run lint && npm run build",
     "test": "node --test tests/*.test.mjs",
