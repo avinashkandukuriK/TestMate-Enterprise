@@ -13,6 +13,8 @@ Use Node 24 and `npm ci`. Human access is invitation-only. See the [login and ro
 
 For validation, run npm test and npm run check. For browser checks, install Chromium with npx playwright install chromium, run npm run build, then npm run test:ui. The suite runs against a temporary local queue and simulates runner updates.
 
+To use TestMate daily from a PC instead of for development, follow the [PC setup guide](docs/run-on-your-pc.md).
+
 ## Hosted operation
 
 Use Node 24 and a **private** Vercel Blob store with production-only BLOB_READ_WRITE_TOKEN. Set the exact HTTPS TESTMATE_ORIGIN with no trailing slash, TESTMATE_RUNNER_TOKEN, TESTMATE_ADMIN_EMAIL, a temporary separate TESTMATE_SETUP_SECRET, SMTP_URL (smtps:// with encoded credentials) and a verified SMTP_FROM address. Disable local mail. Use the setup script from a trusted operator shell with the production origin and setup secret, then remove the secret from both environments after activation and redeploy. Do not give preview deployments access to production data.
